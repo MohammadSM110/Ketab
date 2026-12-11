@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- KetabGap Adaptive Icon Foreground: Open Literary Book + Electric Blue Audio Wave -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M54,28 C64,28 73,31 79,36 L79,71 C73,67 64,65 54,65 C44,65 35,67 29,71 L29,36 C35,31 44,28 54,28 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,33 C44,33 37,35 32,39 L32,67 C37,64 44,62 52,62 Z" />
+    <path
+        android:fillColor="#EFF6FF"
+        android:pathData="M56,33 C64,33 71,35 76,39 L76,67 C71,64 64,62 56,62 Z" />
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M48,74 L60,74 C61.65,74 63,75.35 63,77 C63,78.65 61.65,80 60,80 L48,80 C46.35,80 45,78.65 45,77 C45,75.35 46.35,74 48,74 Z" />
+</vector>

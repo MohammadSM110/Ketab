@@ -1,0 +1,266 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: 'Digi Hamishe';
+  src: url('/fonts/digi-hamishe-regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Digi Hamishe';
+  src: url('/fonts/digi-hamishe-bold.woff2') format('woff2');
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Digi Hamishe', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Tahoma, sans-serif;
+  --font-display: 'Digi Hamishe', system-ui, sans-serif;
+
+  /* KetabGap Authoritative Editorial Palette: Ink Navy, Matte Gold, Warm Bone */
+  --color-kg-bg: #F2EEE5;
+  --color-kg-card: #FAF8F5;
+  --color-kg-primary: #26364A;
+  --color-kg-accent: #C1A46B;
+  --color-kg-accent-text: #87672B;
+  --color-kg-secondary: #4B627F;
+  --color-kg-soft: #FAF6EE;
+  --color-kg-border: #E5DFD3;
+  --color-kg-glow: rgba(193, 164, 107, 0.16);
+
+  --color-kg-dark-bg: #141B24;
+  --color-kg-dark-card: #1B2735;
+  --color-kg-dark-primary-text: #F5F0E6;
+  --color-kg-dark-accent: #D4BC84;
+  --color-kg-dark-secondary: #9EAAB8;
+  --color-kg-dark-soft: #26364A;
+  --color-kg-dark-border: #2F435C;
+}
+
+:root {
+  --kg-font-ui: 'Digi Hamishe', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
+  --kg-font-display: 'Digi Hamishe', system-ui, sans-serif;
+  font-family: var(--kg-font-ui);
+  --ion-font-family: var(--kg-font-ui);
+  color-scheme: light;
+
+  --app-bg: #F2EEE5;
+  --app-card: #FAF8F5;
+  --app-primary: #26364A;
+  --app-accent: #C1A46B;
+  --app-secondary: #4B627F;
+  --app-soft: #FAF6EE;
+  --app-border: #E5DFD3;
+}
+
+html[lang="fa"] {
+  --kg-font-ui: 'Digi Hamishe', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
+  --kg-font-display: 'Digi Hamishe', system-ui, sans-serif;
+}
+
+html[lang="ar"] {
+  --kg-font-ui: 'IBM Plex Sans Arabic', 'Digi Hamishe', system-ui, Tahoma, sans-serif;
+  --kg-font-display: 'Amiri', 'IBM Plex Sans Arabic', serif;
+}
+
+html[lang="en"] {
+  --kg-font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --kg-font-display: 'Fraunces', Georgia, serif;
+}
+
+html[lang="en"] h1,
+html[lang="en"] h2,
+html[lang="en"] .kg-display {
+  font-family: var(--kg-font-display);
+}
+
+html[lang="ar"] .kg-display {
+  font-family: var(--kg-font-display);
+}
+
+[data-admin-surface="true"],
+[data-admin-surface="true"] * {
+  font-family: 'Digi Hamishe', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif !important;
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  --app-bg: #141B24;
+  --app-card: #1B2735;
+  --app-primary: #F5F0E6;
+  --app-accent: #D4BC84;
+  --app-secondary: #9EAAB8;
+  --app-soft: #26364A;
+  --app-border: #2F435C;
+}
+
+* {
+  font-family: inherit;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  font-family: var(--kg-font-ui);
+  background-color: #F2EEE5;
+  background-image:
+    radial-gradient(ellipse 85% 40% at 50% 0%, rgba(193, 164, 107, 0.16) 0%, rgba(242, 238, 229, 0.2) 55%, transparent 85%),
+    linear-gradient(180deg, #FAF8F5 0%, #F2EEE5 340px, #F2EEE5 100%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  color: #26364A;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  overscroll-behavior-y: contain;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* Dark Theme Body Background: Deep Ink Canvas & Warm Gold Glow */
+body.dark {
+  background-color: #141B24;
+  background-image:
+    radial-gradient(ellipse 80% 40% at 50% 0%, rgba(193, 164, 107, 0.08) 0%, rgba(20, 27, 36, 0.4) 55%, transparent 80%),
+    linear-gradient(180deg, #141B24 0%, #141B24 340px, #141B24 100%);
+  color: #F5F0E6;
+}
+
+ion-app {
+  background-color: transparent !important;
+  font-family: var(--kg-font-ui) !important;
+}
+
+/* Custom scrollbar hiding for horizontal categories carousel */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Hide fixed bottom docks cleanly when Android soft keyboard is active */
+body.android-keyboard-open .android-hide-on-keyboard {
+  display: none !important;
+}
+
+/* Smooth Bottom Sheet Transitions */
+.kg-sheet-backdrop {
+  will-change: opacity;
+}
+
+.kg-sheet-panel {
+  will-change: transform, opacity;
+}
+
+@keyframes kg-backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kg-bottom-sheet-up {
+  from {
+    opacity: 0.4;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.kg-backdrop-in {
+  animation: kg-backdrop-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kg-bottom-sheet-in {
+  animation: kg-bottom-sheet-up 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.85);
+  }
+  15% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -140px, 0) scale(1.08);
+  }
+}
+
+@keyframes kg-bounce-subtle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.animate-bounce-subtle {
+  animation: kg-bounce-subtle 2.2s ease-in-out infinite;
+}
+
+@keyframes kg-enter {
+  from {
+    opacity: var(--kg-enter-opacity, 1);
+    transform: translate3d(0, var(--kg-enter-translate-y, 0), 0) scale(var(--kg-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-in {
+  animation: kg-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.fade-in {
+  --kg-enter-opacity: 0;
+}
+
+.zoom-in-95 {
+  --kg-enter-scale: 0.95;
+}
+
+.slide-in-from-top-4 {
+  --kg-enter-translate-y: -1rem;
+}
+
+.slide-in-from-bottom {
+  --kg-enter-translate-y: 1.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kg-backdrop-in,
+  .kg-bottom-sheet-in,
+  .animate-bounce-subtle,
+  .animate-in {
+    animation-duration: 0.01ms !important;
+  }
+
+  .kg-sheet-backdrop,
+  .kg-sheet-panel {
+    transition-duration: 0.01ms !important;
+  }
+}

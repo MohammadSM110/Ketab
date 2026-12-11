@@ -1,0 +1,621 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Public user profile for community members (PII isolated in private subcollection)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Auth UID" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 50, "description": "Display name" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_.]+$", "description": "Unique username handle" },
+        "bio": { "type": "string", "maxLength": 500, "description": "Short biography" },
+        "photoURL": { "type": "string", "maxLength": 1000, "description": "Avatar image URL" },
+        "city": { "type": "string", "maxLength": 80, "description": "City of residence" },
+        "readingInterests": { "type": "array", "description": "List of reading interests and favorite topic IDs" },
+        "hasCompletedOnboarding": { "type": "boolean", "description": "Whether onboarding has been completed" },
+        "role": { "type": "string", "enum": ["user", "host", "moderator", "admin"], "description": "Public community role" },
+        "status": { "type": "string", "enum": ["active", "suspended", "deactivated"], "description": "Account status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "displayName", "username", "status", "createdAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Private sensitive user account data and PII",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200, "description": "Private email" },
+        "phoneNumber": { "type": "string", "maxLength": 30, "description": "Phone number" },
+        "emailVerified": { "type": "boolean", "description": "Email verified status" },
+        "authProvider": { "type": "string", "maxLength": 50, "description": "Auth provider identifier" },
+        "systemRole": { "type": "string", "enum": ["user", "moderator", "admin"], "description": "Security role" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["systemRole", "updatedAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Book catalog record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Book ID" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Book title" },
+        "originalTitle": { "type": "string", "maxLength": 200, "description": "Original language title" },
+        "authors": { "type": "array", "description": "List of author names" },
+        "translator": { "type": "string", "maxLength": 150, "description": "Translator name" },
+        "publisher": { "type": "string", "maxLength": 100, "description": "Publisher name" },
+        "coverImage": { "type": "string", "maxLength": 1000, "description": "Cover art URL" },
+        "coverImageUrl": { "type": "string", "maxLength": 1000, "description": "Cover art URL alias" },
+        "categoryName": { "type": "string", "maxLength": 100, "description": "Display category in Persian" },
+        "isbn10": { "type": "string", "maxLength": 20, "description": "ISBN-10" },
+        "isbn13": { "type": "string", "maxLength": 20, "description": "ISBN-13" },
+        "description": { "type": "string", "maxLength": 5000, "description": "Book synopsis" },
+        "publicationYear": { "type": "number", "description": "Year published" },
+        "pageCount": { "type": "number", "description": "Total pages" },
+        "language": { "type": "string", "maxLength": 10, "description": "Language code" },
+        "topicIds": { "type": "array", "description": "Associated topic IDs" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"], "description": "Admin approval status for Explore archive" },
+        "isVisible": { "type": "boolean", "description": "Whether visible in public Explore archive" },
+        "isFeatured": { "type": "boolean", "description": "Whether featured in Explore" },
+        "submittedByUserId": { "type": "string", "maxLength": 128, "description": "Submitting user UID" },
+        "submittedByName": { "type": "string", "maxLength": 100, "description": "Submitting user display name" },
+        "reviewedByAdminId": { "type": "string", "maxLength": 128, "description": "Reviewing admin UID" },
+        "reviewedAt": { "type": "string", "format": "date-time", "description": "Review timestamp" },
+        "reviewNotes": { "type": "string", "maxLength": 500, "description": "Admin review notes" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "title", "createdAt"]
+    },
+    "Topic": {
+      "title": "Topic",
+      "description": "Literary topic or discussion category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "description": "Topic slug ID" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 50, "description": "Display name in Persian" },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 50, "description": "URL-safe slug" },
+        "description": { "type": "string", "maxLength": 500, "description": "Topic description" },
+        "iconKey": { "type": "string", "maxLength": 50, "description": "Lucide icon identifier" },
+        "coverImage": { "type": "string", "maxLength": 1000, "description": "Artwork image URL" },
+        "category": { "type": "string", "maxLength": 30, "description": "Category classification" },
+        "followerCount": { "type": "number", "description": "Follower counter" },
+        "roomCount": { "type": "number", "description": "Rooms counter" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "name", "slug", "createdAt"]
+    },
+    "UserTopic": {
+      "title": "UserTopic",
+      "description": "User subscription to a literary topic",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 200, "description": "Composite ID: ${userId}_${topicId}" },
+        "userId": { "type": "string", "maxLength": 128, "description": "Subscriber user ID" },
+        "topicId": { "type": "string", "maxLength": 64, "description": "Topic ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Subscription timestamp" }
+      },
+      "required": ["id", "userId", "topicId", "createdAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Book gathering discussion room",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Room ID" },
+        "creatorId": { "type": "string", "maxLength": 128, "description": "Host user UID" },
+        "bookId": { "type": "string", "maxLength": 128, "description": "Associated book ID" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120, "description": "Room gathering title" },
+        "subtitle": { "type": "string", "maxLength": 150, "description": "Short topic subtitle" },
+        "description": { "type": "string", "maxLength": 1000, "description": "Room agenda and guidelines" },
+        "categoryName": { "type": "string", "maxLength": 100, "description": "Category display name" },
+        "status": { "type": "string", "enum": ["scheduled", "live", "ended", "completed", "cancelled"], "description": "Lifecycle state" },
+        "visibility": { "type": "string", "enum": ["public", "unlisted", "private"], "description": "Visibility" },
+        "isPrivatePaid": { "type": "boolean", "description": "Whether room is a paid private room" },
+        "entryFee": { "type": "number", "description": "Entry fee in Toman (10,000 - 1,000,000 for private paid rooms; 0 for free)" },
+        "commissionRate": { "type": "number", "description": "Platform commission rate (0 in current phase)" },
+        "paidParticipantIds": { "type": "array", "description": "User IDs with valid paid entry tickets" },
+        "moderationPolicyAcceptedAt": { "type": "string", "format": "date-time", "description": "Host moderation policy acknowledgment timestamp" },
+        "capacity": { "type": "number", "description": "Participant limit, 0 = unlimited" },
+        "coverImageUrl": { "type": "string", "maxLength": 1000, "description": "Room cover art URL" },
+        "topicIds": { "type": "array", "description": "Associated topic IDs" },
+        "bannedUserIds": { "type": "array", "description": "List of banned user IDs" },
+        "moderatorIds": { "type": "array", "description": "List of moderator user IDs" },
+        "memberCount": { "type": "number", "description": "Active participant count" },
+        "followerCount": { "type": "number", "description": "Interested followers count" },
+        "likesCount": { "type": "number", "description": "Likes counter" },
+        "scheduledStartTime": { "type": "string", "format": "date-time", "description": "Scheduled start time" },
+        "timeZone": { "type": "string", "maxLength": 100, "description": "Creator IANA time zone" },
+        "actualStartTime": { "type": "string", "format": "date-time", "description": "Actual start time" },
+        "startedAt": { "type": "string", "format": "date-time", "description": "Authoritative server start timestamp" },
+        "endTime": { "type": "string", "format": "date-time", "description": "Concluded time" },
+        "endedAt": { "type": "string", "format": "date-time", "description": "Authoritative server end timestamp" },
+        "durationMinutes": { "type": "number", "description": "Frozen session duration in minutes" },
+        "durationSeconds": { "type": "number", "description": "Frozen session duration in seconds" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "creatorId", "bookId", "title", "status", "visibility", "createdAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "User participating inside a room session",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Member UID" },
+        "roomId": { "type": "string", "maxLength": 128, "description": "Room ID" },
+        "userId": { "type": "string", "maxLength": 128, "description": "User UID" },
+        "role": { "type": "string", "enum": ["host", "moderator", "speaker", "listener"], "description": "Participant role" },
+        "status": { "type": "string", "enum": ["active", "muted", "left", "banned"], "description": "Status" },
+        "joinedAt": { "type": "string", "format": "date-time", "description": "Join timestamp" },
+        "leftAt": { "type": "string", "format": "date-time", "description": "Left timestamp" }
+      },
+      "required": ["id", "roomId", "userId", "role", "status", "joinedAt"]
+    },
+    "RoomFollow": {
+      "title": "RoomFollow",
+      "description": "User following a room for schedule alerts (independent from joining)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260, "description": "Composite ID: ${userId}_${roomId}" },
+        "userId": { "type": "string", "maxLength": 128, "description": "User UID" },
+        "roomId": { "type": "string", "maxLength": 128, "description": "Room ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Follow timestamp" }
+      },
+      "required": ["id", "userId", "roomId", "createdAt"]
+    },
+    "BookFollow": {
+      "title": "BookFollow",
+      "description": "User following a book for gathering schedule notifications",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260, "description": "Composite ID: ${userId}_${bookId}" },
+        "userId": { "type": "string", "maxLength": 128, "description": "User UID" },
+        "bookId": { "type": "string", "maxLength": 128, "description": "Book ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Follow timestamp" }
+      },
+      "required": ["id", "userId", "bookId", "createdAt"]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "User saved bookmark for a room or book",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260, "description": "Bookmark ID" },
+        "userId": { "type": "string", "maxLength": 128, "description": "Owner user UID" },
+        "targetType": { "type": "string", "enum": ["room", "book"], "description": "Bookmarked entity type" },
+        "targetId": { "type": "string", "maxLength": 128, "description": "Room ID or Book ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Bookmark timestamp" }
+      },
+      "required": ["id", "userId", "targetType", "targetId", "createdAt"]
+    },
+    "UserActivity": {
+      "title": "UserActivity",
+      "description": "User engagement activity record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Activity ID" },
+        "userId": { "type": "string", "maxLength": 128, "description": "User UID" },
+        "type": {
+          "type": "string",
+          "enum": ["created_room", "joined_room", "spoke_in_room", "followed_room", "followed_topic", "bookmarked_room"],
+          "description": "Activity type"
+        },
+        "targetId": { "type": "string", "maxLength": 128, "description": "Target entity ID" },
+        "targetTitle": { "type": "string", "maxLength": 200, "description": "Target display title" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Activity timestamp" }
+      },
+      "required": ["id", "userId", "type", "targetId", "targetTitle", "timestamp"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification for a user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Notification ID" },
+        "recipientId": { "type": "string", "maxLength": 128, "description": "Recipient UID" },
+        "type": {
+          "type": "string",
+          "enum": [
+            "creator_room_start",
+            "room_scheduled_start",
+            "room_starting_soon",
+            "room_live",
+            "joined_room_live",
+            "room_updated",
+            "room_cancelled",
+            "room_invite",
+            "topic_new_room",
+            "topic_upcoming_room",
+            "book_new_room",
+            "book_room_starting",
+            "speaker_approved",
+            "speaker_rejected",
+            "speaker_demoted",
+            "room_status_changed",
+            "host_gathering_live",
+            "system"
+          ],
+          "description": "Notification event type"
+        },
+        "entityType": { "type": "string", "enum": ["creator", "room", "topic", "book", "stage", "host_alert", "system"], "description": "Source entity type" },
+        "category": { "type": "string", "enum": ["all", "room", "rooms", "topic", "topics", "stage", "system"], "description": "Category" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 150, "description": "Notification title in Persian" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500, "description": "Notification body in Persian" },
+        "isRead": { "type": "boolean", "description": "Read status" },
+        "actionUrl": { "type": "string", "maxLength": 500, "description": "Action URL or internal route" },
+        "roomId": { "type": "string", "maxLength": 128, "description": "Referenced room ID" },
+        "roomTitle": { "type": "string", "maxLength": 150, "description": "Referenced room title" },
+        "topicId": { "type": "string", "maxLength": 64, "description": "Referenced topic ID" },
+        "topicName": { "type": "string", "maxLength": 100, "description": "Referenced topic name" },
+        "bookId": { "type": "string", "maxLength": 128, "description": "Referenced book ID" },
+        "bookTitle": { "type": "string", "maxLength": 200, "description": "Referenced book title" },
+        "jobId": { "type": "string", "maxLength": 200, "description": "Scheduled notification job ID" },
+        "scheduledStartTime": { "type": "string", "format": "date-time", "description": "Scheduled start timestamp" },
+        "timeZone": { "type": "string", "maxLength": 100, "description": "Recipient/creator time zone" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "recipientId", "type", "title", "body", "isRead", "createdAt"]
+    },
+    "UserNotificationPreferences": {
+      "title": "UserNotificationPreferences",
+      "description": "User notification configuration and opt-in settings",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "description": "Owner user UID" },
+        "roomStartAlerts": { "type": "boolean", "description": "Legacy room start alerts" },
+        "topicRoomAlerts": { "type": "boolean", "description": "Legacy topic alerts" },
+        "roomUpdateAlerts": { "type": "boolean", "description": "Legacy room update alerts" },
+        "speakingStageAlerts": { "type": "boolean", "description": "Legacy stage alerts" },
+        "notifyRoomStart": { "type": "boolean", "description": "Alert when followed room starts" },
+        "notifyFollowedTopics": { "type": "boolean", "description": "Alert when new room created in followed topic" },
+        "notifyRoomUpdates": { "type": "boolean", "description": "Alert when room time changes or cancels" },
+        "notifyBookUpdates": { "type": "boolean", "description": "Alert when followed book has new or starting gatherings" },
+        "notifyHostStart": { "type": "boolean", "description": "Alert when a host with Notify Me enabled goes live" },
+        "notifySpeakingRequests": { "type": "boolean", "description": "Alert when speaker request approved or rejected" },
+        "notifyRoomInvites": { "type": "boolean", "description": "Alert on room invitations" },
+        "pushEnabled": { "type": "boolean", "description": "Device push notifications toggle" },
+        "inAppAlerts": { "type": "boolean", "description": "In-app alerts toggle" },
+        "soundEnabled": { "type": "boolean", "description": "Audio chime toggle" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last updated" }
+      },
+      "required": ["userId", "notifyRoomStart", "notifyFollowedTopics", "notifySpeakingRequests", "pushEnabled", "updatedAt"]
+    },
+    "DevicePushToken": {
+      "title": "DevicePushToken",
+      "description": "FCM or Web Push VAPID device registration token for push delivery",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 200, "description": "Token identifier" },
+        "userId": { "type": "string", "maxLength": 128, "description": "User UID" },
+        "token": { "type": "string", "maxLength": 1500, "description": "FCM registration token or Web Push endpoint" },
+        "platform": { "type": "string", "enum": ["android", "web", "ios"], "description": "Client device platform" },
+        "webPushSubscription": { "type": "object", "description": "Web Push VAPID subscription object" },
+        "timeZone": { "type": "string", "maxLength": 100, "description": "Client IANA time zone" },
+        "lastError": { "type": "string", "maxLength": 500, "description": "Last push delivery error if any" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Registration time" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last refresh time" },
+        "isActive": { "type": "boolean", "description": "Token active status" }
+      },
+      "required": ["id", "userId", "token", "platform", "createdAt", "updatedAt", "isActive"]
+    },
+    "UserFollow": {
+      "title": "UserFollow",
+      "description": "Future user-to-user social follow graph",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260, "description": "Composite ID: ${followerId}_${targetUserId}" },
+        "followerId": { "type": "string", "maxLength": 128, "description": "Follower user UID" },
+        "targetUserId": { "type": "string", "maxLength": 128, "description": "Target user UID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "followerId", "targetUserId", "createdAt"]
+    },
+    "HostAlertSubscription": {
+      "title": "HostAlertSubscription",
+      "description": "Private visitor-owned Notify Me alert subscription for when a host goes live",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "description": "Subscriber UID" },
+        "targetUserId": { "type": "string", "maxLength": 128, "description": "Target host UID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Subscription timestamp" }
+      },
+      "required": ["userId", "targetUserId", "createdAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Safety and abuse moderation reports for rooms or users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Report ID" },
+        "targetType": { "type": "string", "enum": ["room", "user"], "description": "Target entity type" },
+        "targetId": { "type": "string", "maxLength": 128, "description": "Target room or user ID" },
+        "targetTitle": { "type": "string", "maxLength": 150, "description": "Target name or title snapshot" },
+        "roomId": { "type": "string", "maxLength": 128, "description": "Context room ID if reporting in room" },
+        "reporterId": { "type": "string", "maxLength": 128, "description": "Reporter user UID" },
+        "reporterName": { "type": "string", "maxLength": 100, "description": "Reporter name" },
+        "reason": {
+          "type": "string",
+          "enum": ["inappropriate_content", "harassment", "hate_speech", "disruption", "copyright", "spam", "other"],
+          "description": "Reason code"
+        },
+        "reasonLabel": { "type": "string", "maxLength": 100, "description": "Reason description in Persian" },
+        "details": { "type": "string", "maxLength": 1000, "description": "Optional notes from reporter" },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "resolved", "dismissed"], "description": "Review status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Report timestamp" }
+      },
+      "required": ["id", "targetType", "targetId", "reporterId", "reason", "status", "createdAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "User block relationship preventing interaction and harassment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260, "description": "Composite ID: ${userId}_${blockedUserId}" },
+        "userId": { "type": "string", "maxLength": 128, "description": "Blocking user UID" },
+        "blockedUserId": { "type": "string", "maxLength": 128, "description": "Blocked user UID" },
+        "blockedUserName": { "type": "string", "maxLength": 100, "description": "Snapshot of blocked username" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Block timestamp" }
+      },
+      "required": ["id", "userId", "blockedUserId", "createdAt"]
+    },
+    "CreatorProfile": {
+      "title": "CreatorProfile",
+      "description": "Creator monetization profile, eligibility, and bank SHABA settlement info",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "description": "Creator UID" },
+        "displayName": { "type": "string", "maxLength": 80, "description": "Display name" },
+        "username": { "type": "string", "maxLength": 50, "description": "Username handle" },
+        "monetizationEligible": { "type": "boolean", "description": "Whether eligible for monetization" },
+        "eligibilityStatus": { "type": "string", "enum": ["eligible", "pending", "suspended"], "description": "Eligibility status" },
+        "bankShabaNumber": { "type": "string", "maxLength": 40, "description": "Iranian SHABA IBAN" },
+        "approvedAudioCount": { "type": "number", "description": "Total approved audio submissions" },
+        "totalApprovedDurationSeconds": { "type": "number", "description": "Total approved duration in seconds" },
+        "totalValidListeningSeconds": { "type": "number", "description": "Total server-validated listening seconds" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp" }
+      },
+      "required": ["userId", "displayName", "monetizationEligible", "eligibilityStatus", "createdAt", "updatedAt"]
+    },
+    "AudioContent": {
+      "title": "AudioContent",
+      "description": "Book-related audio commentary submission and review state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Audio submission ID" },
+        "creatorId": { "type": "string", "maxLength": 128, "description": "Creator UID" },
+        "creatorName": { "type": "string", "maxLength": 80, "description": "Creator display name" },
+        "creatorUsername": { "type": "string", "maxLength": 50, "description": "Creator username" },
+        "bookId": { "type": "string", "maxLength": 128, "description": "Book ID" },
+        "bookTitle": { "type": "string", "maxLength": 200, "description": "Book title" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160, "description": "Audio commentary title" },
+        "description": { "type": "string", "minLength": 10, "maxLength": 4000, "description": "Analytical description" },
+        "commentaryType": {
+          "type": "string",
+          "enum": ["literary_analysis", "critical_review", "interpretation", "personal_commentary"],
+          "description": "Type of commentary"
+        },
+        "hasMeaningfulCommentary": { "type": "boolean", "description": "Confirms original commentary rather than verbatim reading" },
+        "durationSeconds": { "type": "number", "description": "Audio duration in seconds" },
+        "reviewStatus": {
+          "type": "string",
+          "enum": ["pending_review", "approved", "rejected", "correction_requested"],
+          "description": "Operator review status"
+        },
+        "reviewNotes": { "type": "string", "maxLength": 1000, "description": "Operator feedback" },
+        "reviewedBy": { "type": "string", "maxLength": 128, "description": "Operator UID" },
+        "reviewedAt": { "type": "string", "format": "date-time", "description": "Review timestamp" },
+        "isPublished": { "type": "boolean", "description": "Publicly visible and monetizable" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Submission timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "creatorId", "bookId", "title", "description", "commentaryType", "hasMeaningfulCommentary", "durationSeconds", "reviewStatus", "isPublished", "createdAt", "updatedAt"]
+    },
+    "MonetizationRateConfig": {
+      "title": "MonetizationRateConfig",
+      "description": "Effective-dated centralized monetization pricing configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Rate version ID" },
+        "currency": { "type": "string", "enum": ["TOMAN"], "description": "Currency unit" },
+        "uploadRewardPerHourToman": { "type": "number", "description": "Reward per hour of approved audio upload" },
+        "listeningRewardPer30MinToman": { "type": "number", "description": "Reward per 30 minutes of valid listening" },
+        "minEligibleDurationSeconds": { "type": "number", "description": "Minimum audio duration in seconds" },
+        "maxMonthlyCreatorEarningsToman": { "type": "number", "description": "Monthly per-creator cap" },
+        "monthlyBudgetLimitToman": { "type": "number", "description": "Platform monthly budget limit" },
+        "effectiveFrom": { "type": "string", "format": "date-time", "description": "Effective start timestamp" },
+        "effectiveTo": { "type": "string", "format": "date-time", "description": "Effective end timestamp" },
+        "createdBy": { "type": "string", "maxLength": 128, "description": "Admin UID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "currency", "uploadRewardPerHourToman", "listeningRewardPer30MinToman", "minEligibleDurationSeconds", "effectiveFrom", "createdBy", "createdAt"]
+    },
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "Creator financial wallet balances",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "description": "Creator UID" },
+        "currency": { "type": "string", "enum": ["TOMAN"], "description": "Currency unit" },
+        "pendingEarningsToman": { "type": "number", "description": "Pending earnings" },
+        "confirmedEarningsToman": { "type": "number", "description": "Confirmed total earnings" },
+        "availableBalanceToman": { "type": "number", "description": "Available unsettled balance" },
+        "totalPaidOutToman": { "type": "number", "description": "Total settled and paid balance" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["userId", "currency", "pendingEarningsToman", "confirmedEarningsToman", "availableBalanceToman", "totalPaidOutToman", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Auditable financial transaction record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Transaction ID" },
+        "userId": { "type": "string", "maxLength": 128, "description": "Creator UID" },
+        "type": { "type": "string", "enum": ["upload_reward", "listening_reward", "monthly_settlement_payout", "adjustment"], "description": "Transaction type" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "settled", "paid"], "description": "Transaction status" },
+        "amountToman": { "type": "number", "description": "Amount in Toman" },
+        "currency": { "type": "string", "enum": ["TOMAN"], "description": "Currency" },
+        "description": { "type": "string", "maxLength": 500, "description": "Persian description" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp" }
+      },
+      "required": ["id", "userId", "type", "status", "amountToman", "currency", "description", "createdAt"]
+    },
+    "MonthlySettlement": {
+      "title": "MonthlySettlement",
+      "description": "Idempotent monthly creator settlement record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 200, "description": "Settlement ID" },
+        "monthKey": { "type": "string", "maxLength": 20, "description": "Month key YYYY-MM" },
+        "creatorId": { "type": "string", "maxLength": 128, "description": "Creator UID" },
+        "totalAmountToman": { "type": "number", "description": "Total settled amount in Toman" },
+        "payoutStatus": { "type": "string", "enum": ["unpaid", "processing", "paid"], "description": "Payment status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "monthKey", "creatorId", "totalAmountToman", "payoutStatus", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Audit trail of administrative actions across users, rooms, reports, monetization, and content",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Audit log ID" },
+        "adminId": { "type": "string", "maxLength": 128, "description": "Responsible admin UID" },
+        "adminName": { "type": "string", "maxLength": 100, "description": "Admin display name" },
+        "adminRole": { "type": "string", "enum": ["super_admin", "admin", "content_moderator", "financial_operator"], "description": "Admin role at action time" },
+        "actionType": { "type": "string", "maxLength": 100, "description": "Action type identifier" },
+        "targetType": { "type": "string", "enum": ["user", "room", "report", "monetization", "content", "system"], "description": "Affected target entity type" },
+        "targetId": { "type": "string", "maxLength": 128, "description": "Affected entity ID" },
+        "targetTitle": { "type": "string", "maxLength": 200, "description": "Affected entity snapshot title" },
+        "reason": { "type": "string", "maxLength": 1000, "description": "Reason for administrative action" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Action timestamp" }
+      },
+      "required": ["id", "adminId", "adminName", "adminRole", "actionType", "targetType", "targetId", "targetTitle", "reason", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration and active announcements",
+      "type": "object",
+      "properties": {
+        "allowNewRoomCreation": { "type": "boolean", "description": "Global toggle for room creation" },
+        "allowNewRegistrations": { "type": "boolean", "description": "Global toggle for new registrations" },
+        "maintenanceMode": { "type": "boolean", "description": "Maintenance mode status" },
+        "featuredBookIds": { "type": "array", "items": { "type": "string" }, "description": "Featured book IDs" },
+        "featuredTopicIds": { "type": "array", "items": { "type": "string" }, "description": "Featured topic IDs" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" },
+        "updatedBy": { "type": "string", "maxLength": 128, "description": "Admin UID who updated settings" }
+      },
+      "required": ["allowNewRoomCreation", "allowNewRegistrations", "maintenanceMode", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Public profile documents"
+    },
+    "/users/{userId}/private/account": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Private sensitive PII account documents (owner only)"
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "User saved bookmarks for rooms and books"
+    },
+    "/users/{userId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/UserActivity" },
+      "description": "User activity history logs"
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Global book catalog documents"
+    },
+    "/topics/{topicId}": {
+      "schema": { "$ref": "#/entities/Topic" },
+      "description": "Literary discussion topic documents"
+    },
+    "/user_topics/{userTopicId}": {
+      "schema": { "$ref": "#/entities/UserTopic" },
+      "description": "User topic subscriptions"
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Book gathering rooms"
+    },
+    "/rooms/{roomId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Participants currently in or joined to a room"
+    },
+    "/room_follows/{followId}": {
+      "schema": { "$ref": "#/entities/RoomFollow" },
+      "description": "Users following a room for notification alerts"
+    },
+    "/book_follows/{followId}": {
+      "schema": { "$ref": "#/entities/BookFollow" },
+      "description": "Users following a book for gathering schedule notifications"
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User personal in-app notifications"
+    },
+    "/users/{userId}/settings/notifications": {
+      "schema": { "$ref": "#/entities/UserNotificationPreferences" },
+      "description": "User personal notification preferences"
+    },
+    "/users/{userId}/device_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/DevicePushToken" },
+      "description": "Device push notification tokens"
+    },
+    "/users/{userId}/host_alerts/{targetUserId}": {
+      "schema": { "$ref": "#/entities/HostAlertSubscription" },
+      "description": "Private Notify-Me host alert subscriptions owned strictly by the visitor"
+    },
+    "/users/{userId}/blocked_users/{blockedUserId}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "Users blocked by this user"
+    },
+    "/moderation_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Abuse and moderation reports filed by users"
+    },
+    "/user_follows/{followId}": {
+      "schema": { "$ref": "#/entities/UserFollow" },
+      "description": "Future user-to-user social follow graph"
+    },
+    "/creator_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/CreatorProfile" },
+      "description": "Creator monetization eligibility and payout profiles"
+    },
+    "/audio_contents/{contentId}": {
+      "schema": { "$ref": "#/entities/AudioContent" },
+      "description": "Book audio commentary submissions and operator review records"
+    },
+    "/monetization_rates/{rateId}": {
+      "schema": { "$ref": "#/entities/MonetizationRateConfig" },
+      "description": "Effective-dated centralized monetization rates"
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/UserWallet" },
+      "description": "Creator financial wallets"
+    },
+    "/wallet_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Auditable financial transactions"
+    },
+    "/monthly_settlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/MonthlySettlement" },
+      "description": "Idempotent monthly settlement statements"
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrative audit logs"
+    },
+    "/platform_settings/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration and featured items"
+    }
+  }
+}

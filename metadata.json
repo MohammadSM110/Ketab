@@ -1,0 +1,8 @@
+{
+  "name": "Remix KetabGap",
+  "description": "A modern social network for book lovers and book gatherings across Web and Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,593 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check document (read-only single-doc probe)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-\\.]+$');
+    }
+
+    function isValidTime(val) {
+      return val == request.time || (val is string && val.size() >= 10 && val.size() <= 40);
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          (request.auth.token.email == 'Metalsut93@gmail.com' ||
+           request.auth.token.email == 'metalsut93@gmail.com') &&
+          request.auth.token.email_verified == true
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'displayName', 'username', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'displayName', 'username', 'bio', 'photoURL', 'city',
+          'readingInterests', 'hasCompletedOnboarding', 'role', 'status',
+          'preferences', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 50 &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 30 &&
+        data.username.matches('^[a-z0-9_.]+$') &&
+        data.status in ['active', 'suspended', 'deactivated'] &&
+        isValidTime(data.createdAt) &&
+        (!('updatedAt' in data) || isValidTime(data.updatedAt)) &&
+        (!('role' in data) || data.role in ['user', 'host', 'moderator', 'admin']) &&
+        (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 500)) &&
+        (!('city' in data) || data.city == null || (data.city is string && data.city.size() <= 80)) &&
+        (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool) &&
+        (!('readingInterests' in data) || (data.readingInterests is list && data.readingInterests.size() <= 30)) &&
+        (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 1000));
+    }
+
+    function isValidPrivateAccount(data) {
+      return data.keys().hasAll(['systemRole', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'phoneNumber', 'emailVerified', 'authProvider', 'systemRole', 'updatedAt']) &&
+        data.systemRole in ['user', 'moderator', 'admin'] &&
+        isValidTime(data.updatedAt) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('phoneNumber' in data) || data.phoneNumber == null || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
+        (!('emailVerified' in data) || data.emailVerified is bool) &&
+        (!('authProvider' in data) || (data.authProvider is string && data.authProvider.size() <= 50));
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll(['id', 'title', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'originalTitle', 'authors', 'translator', 'publisher',
+          'coverImage', 'coverImageUrl', 'categoryName', 'isbn10', 'isbn13',
+          'description', 'publicationYear', 'pageCount', 'language',
+          'externalSource', 'topicIds', 'approvalStatus', 'isVisible', 'isFeatured',
+          'submittedByUserId', 'submittedByName', 'reviewedByAdminId', 'reviewedAt',
+          'reviewNotes', 'isSeed', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isValidTime(data.createdAt) &&
+        (!('updatedAt' in data) || isValidTime(data.updatedAt)) &&
+        (!('publisher' in data) || (data.publisher is string && data.publisher.size() <= 100)) &&
+        (!('coverImage' in data) || data.coverImage == null || (data.coverImage is string && data.coverImage.size() <= 1000)) &&
+        (!('coverImageUrl' in data) || data.coverImageUrl == null || (data.coverImageUrl is string && data.coverImageUrl.size() <= 1000)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 5000)) &&
+        (!('authors' in data) || (data.authors is list && data.authors.size() <= 15)) &&
+        (!('topicIds' in data) || (data.topicIds is list && data.topicIds.size() <= 15)) &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected']) &&
+        (!('isVisible' in data) || data.isVisible is bool) &&
+        (!('isFeatured' in data) || data.isFeatured is bool) &&
+        (!('submittedByUserId' in data) || (data.submittedByUserId is string && data.submittedByUserId.size() <= 128)) &&
+        (!('submittedByName' in data) || (data.submittedByName is string && data.submittedByName.size() <= 100)) &&
+        (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500));
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll(['id', 'creatorId', 'bookId', 'title', 'status', 'visibility', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'creatorId', 'creatorSnapshot', 'hostId', 'hostName', 'hostUser', 'bookId', 'bookTitle', 'bookAuthor', 'bookSnapshot',
+          'topicIds', 'categoryName', 'title', 'subtitle', 'description',
+          'scheduledStartTime', 'timeZone', 'timeLabel', 'actualStartTime', 'startedAt', 'endTime', 'endedAt',
+          'status', 'visibility', 'isPublic', 'isFeatured', 'isSeed', 'capacity', 'coverType', 'coverImageUrl',
+          'isPrivatePaid', 'entryFee', 'commissionRate', 'paidParticipantIds', 'moderationPolicyAcceptedAt',
+          'bannedUserIds', 'moderatorIds', 'participantAvatars',
+          'memberCount', 'followerCount', 'participantsCount', 'followersCount', 'likesCount',
+          'durationMinutes', 'durationSeconds', 'sessionSummary', 'speakersNames',
+          'terminatedByAdmin', 'terminationReason',
+          'isFollowed', 'isBookmarked', 'isLiked',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.creatorId is string && data.creatorId.size() > 0 && data.creatorId.size() <= 128 &&
+        data.bookId is string && data.bookId.size() > 0 && data.bookId.size() <= 128 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+        data.status in ['scheduled', 'live', 'ended', 'completed', 'cancelled'] &&
+        data.visibility in ['public', 'unlisted', 'private', 'hidden'] &&
+        isValidTime(data.createdAt) &&
+        (!('updatedAt' in data) || isValidTime(data.updatedAt)) &&
+        (!('subtitle' in data) || data.subtitle == null || (data.subtitle is string && data.subtitle.size() <= 150)) &&
+        (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 2000)) &&
+        (!('sessionSummary' in data) || data.sessionSummary == null || (data.sessionSummary is string && data.sessionSummary.size() <= 2000)) &&
+        (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 100)) &&
+        (!('capacity' in data) || (data.capacity is number && data.capacity >= 0 && data.capacity <= 1000)) &&
+        (!('isPrivatePaid' in data) || data.isPrivatePaid is bool) &&
+        (!('entryFee' in data) || (data.entryFee is number && (data.entryFee == 0 || (data.entryFee >= 10000 && data.entryFee <= 1000000)))) &&
+        (!('commissionRate' in data) || (data.commissionRate is number && data.commissionRate == 0)) &&
+        (!('paidParticipantIds' in data) || (data.paidParticipantIds is list && data.paidParticipantIds.size() <= 500)) &&
+        (!('moderationPolicyAcceptedAt' in data) || data.moderationPolicyAcceptedAt == null || isValidTime(data.moderationPolicyAcceptedAt)) &&
+        (!('coverImageUrl' in data) || data.coverImageUrl == null || (data.coverImageUrl is string && data.coverImageUrl.size() <= 1000)) &&
+        (!('topicIds' in data) || (data.topicIds is list && data.topicIds.size() <= 15)) &&
+        (!('bannedUserIds' in data) || (data.bannedUserIds is list && data.bannedUserIds.size() <= 200)) &&
+        (!('moderatorIds' in data) || (data.moderatorIds is list && data.moderatorIds.size() <= 50)) &&
+        (!('actualStartTime' in data) || data.actualStartTime == null || isValidTime(data.actualStartTime)) &&
+        (!('startedAt' in data) || data.startedAt == null || isValidTime(data.startedAt)) &&
+        (!('endTime' in data) || data.endTime == null || isValidTime(data.endTime)) &&
+        (!('endedAt' in data) || data.endedAt == null || isValidTime(data.endedAt)) &&
+        (!('durationMinutes' in data) || data.durationMinutes == null || (data.durationMinutes is number && data.durationMinutes >= 0)) &&
+        (!('durationSeconds' in data) || data.durationSeconds == null || (data.durationSeconds is number && data.durationSeconds >= 0));
+    }
+
+    function isValidRoomMember(data) {
+      return data.keys().hasAll(['id', 'roomId', 'userId', 'role', 'status', 'joinedAt']) &&
+        data.keys().hasOnly(['id', 'roomId', 'userId', 'userSnapshot', 'role', 'status', 'joinedAt', 'leftAt']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.roomId is string && data.roomId.size() <= 128 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.role in ['host', 'moderator', 'speaker', 'listener'] &&
+        data.status in ['active', 'muted', 'left', 'banned'] &&
+        isValidTime(data.joinedAt);
+    }
+
+    function isValidRoomFollow(data) {
+      return data.keys().hasAll(['id', 'userId', 'roomId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'roomId', 'notificationPreferences', 'createdAt']) &&
+        data.id is string && data.id.size() <= 260 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.roomId is string && data.roomId.size() <= 128 &&
+        isValidTime(data.createdAt);
+    }
+
+    function isValidBookFollow(data) {
+      return data.keys().hasAll(['id', 'userId', 'bookId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'bookId', 'createdAt']) &&
+        data.id is string && data.id.size() <= 260 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.bookId is string && data.bookId.size() <= 128 &&
+        isValidTime(data.createdAt);
+    }
+
+    function isValidUserTopic(data) {
+      return data.keys().hasAll(['id', 'userId', 'topicId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'topicId', 'createdAt']) &&
+        data.id is string && data.id.size() <= 200 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.topicId is string && data.topicId.size() <= 64 &&
+        isValidTime(data.createdAt);
+    }
+
+    function isValidUserBookmark(data) {
+      return data.keys().hasAll(['id', 'userId', 'targetType', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'targetType', 'targetId', 'createdAt']) &&
+        data.id is string && data.id.size() <= 260 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.targetType in ['room', 'book'] &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        isValidTime(data.createdAt);
+    }
+
+    function isValidUserActivity(data) {
+      return data.keys().hasAll(['id', 'userId', 'type', 'targetId', 'targetTitle', 'timestamp']) &&
+        data.keys().hasOnly(['id', 'userId', 'type', 'targetId', 'targetTitle', 'metadata', 'timestamp']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.type in ['created_room', 'joined_room', 'spoke_in_room', 'followed_room', 'followed_topic', 'bookmarked_room'] &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.targetTitle is string && data.targetTitle.size() <= 200 &&
+        isValidTime(data.timestamp);
+    }
+
+    function isValidNotificationPreferences(data) {
+      return data.keys().hasAll(['userId', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'userId', 'roomStartAlerts', 'topicRoomAlerts', 'roomUpdateAlerts', 'speakingStageAlerts',
+          'notifyRoomStart', 'notifyFollowedTopics', 'notifyRoomUpdates', 'notifyBookUpdates',
+          'notifyHostStart', 'notifySpeakingRequests', 'notifyRoomInvites',
+          'pushEnabled', 'inAppAlerts', 'soundEnabled', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() <= 128 &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidDeviceToken(data) {
+      return data.keys().hasAll(['id', 'userId', 'token', 'platform', 'createdAt', 'updatedAt', 'isActive']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'token', 'platform', 'deviceModel', 'userAgent',
+          'webPushSubscription', 'timeZone', 'lastError', 'createdAt', 'updatedAt', 'isActive'
+        ]) &&
+        data.id is string && data.id.size() <= 200 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.token is string && data.token.size() <= 1500 &&
+        data.platform in ['android', 'web', 'ios'] &&
+        data.isActive is bool &&
+        (!('timeZone' in data) || (data.timeZone is string && data.timeZone.size() <= 100)) &&
+        (!('lastError' in data) || (data.lastError is string && data.lastError.size() <= 500)) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidModerationReport(data) {
+      return data.keys().hasAll(['id', 'targetType', 'targetId', 'reporterId', 'reason', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'targetType', 'targetId', 'targetTitle', 'roomId', 'reporterId', 'reporterName', 'reason', 'reasonLabel', 'details', 'status', 'createdAt']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.targetType in ['room', 'user'] &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.reporterId is string && data.reporterId.size() <= 128 &&
+        data.reason in ['inappropriate_content', 'harassment', 'hate_speech', 'disruption', 'copyright', 'spam', 'other'] &&
+        data.status in ['pending', 'reviewed', 'resolved', 'dismissed'] &&
+        isValidTime(data.createdAt);
+    }
+
+    function isValidUserBlock(data) {
+      return data.keys().hasAll(['id', 'userId', 'blockedUserId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'blockedUserId', 'blockedUserName', 'createdAt']) &&
+        data.id is string && data.id.size() <= 260 &&
+        data.userId is string && data.userId.size() <= 128 &&
+        data.blockedUserId is string && data.blockedUserId.size() <= 128 &&
+        isValidTime(data.createdAt);
+    }
+
+    function isValidHostAlert(data) {
+      return data.keys().hasAll(['userId', 'targetUserId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'targetUserId', 'createdAt']) &&
+        data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+        data.targetUserId is string && data.targetUserId.size() > 0 && data.targetUserId.size() <= 128 &&
+        isValidTime(data.createdAt);
+    }
+
+    // --- Users & Split PII Collection ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isSignedIn() || resource.data.status == 'active');
+      allow list: if resource.data.status == 'active' || isAdmin();
+      allow create: if isValidId(userId) && (
+        isAdmin() || (
+          isOwner(userId) &&
+          isValidUser(incoming()) &&
+          incoming().id == userId &&
+          (!('role' in incoming()) || incoming().role == 'user')
+        )
+      );
+      allow update: if isValidId(userId) && (
+        isAdmin() || (
+          isOwner(userId) &&
+          isValidUser(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          (!('role' in incoming()) || incoming().role == existing().role)
+        )
+      );
+
+      // PII Split Subcollection (Account & Credentials — strictly owner/admin only)
+      match /private/account {
+        allow get: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidPrivateAccount(incoming()) &&
+          incoming().systemRole == 'user';
+        allow update: if (isOwner(userId) || isAdmin()) &&
+          isValidPrivateAccount(incoming()) &&
+          (incoming().systemRole == existing().systemRole || isAdmin());
+      }
+
+      // User Saved Bookmarks Subcollection
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(bookmarkId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(bookmarkId) &&
+          isOwner(userId) &&
+          isValidUserBookmark(incoming()) &&
+          incoming().userId == userId;
+        allow delete: if isValidId(bookmarkId) && isOwner(userId);
+      }
+
+      // User Activities Subcollection
+      match /activities/{activityId} {
+        allow get: if isValidId(activityId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(activityId) &&
+          isOwner(userId) &&
+          isValidUserActivity(incoming()) &&
+          incoming().userId == userId;
+        allow delete: if isValidId(activityId) && isOwner(userId);
+      }
+
+      // User In-App Notifications Subcollection
+      match /notifications/{notificationId} {
+        allow get: if isValidId(notificationId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.recipientId == request.auth.uid;
+        allow create: if isValidId(notificationId) &&
+          isSignedIn() &&
+          incoming().recipientId == userId;
+        allow update: if isValidId(notificationId) &&
+          isOwner(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
+          incoming().isRead is bool;
+        allow delete: if isValidId(notificationId) && isOwner(userId);
+      }
+
+      // User Notification Settings Subcollection
+      match /settings/notifications {
+        allow get: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          isValidNotificationPreferences(incoming()) &&
+          incoming().userId == userId;
+      }
+
+      // Device Push Tokens Subcollection
+      match /device_tokens/{tokenId} {
+        allow get: if isValidId(tokenId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create, update: if isValidId(tokenId) &&
+          isOwner(userId) &&
+          isValidDeviceToken(incoming()) &&
+          incoming().userId == userId;
+        allow delete: if isValidId(tokenId) && isOwner(userId);
+      }
+
+      // Private Notify-Me Host Alert Subscriptions (strictly owner-only, never visible to target host)
+      match /host_alerts/{targetUserId} {
+        allow get: if isValidId(targetUserId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(targetUserId) &&
+          isOwner(userId) &&
+          targetUserId != userId &&
+          isValidHostAlert(incoming()) &&
+          incoming().userId == userId &&
+          incoming().targetUserId == targetUserId;
+        allow delete: if isValidId(targetUserId) && isOwner(userId);
+      }
+
+      // Blocked Users Subcollection
+      match /blocked_users/{blockedUserId} {
+        allow get: if isValidId(blockedUserId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(blockedUserId) &&
+          isOwner(userId) &&
+          isValidUserBlock(incoming()) &&
+          incoming().userId == userId;
+        allow delete: if isValidId(blockedUserId) && isOwner(userId);
+      }
+    }
+
+    // --- Books Catalog (Public Read for Approved, Pending Submit by Users, Admin Approval) ---
+    match /books/{bookId} {
+      allow get: if isValidId(bookId);
+      allow list: if true;
+      allow create: if isValidId(bookId) && (
+        isAdmin() || (
+          isSignedIn() &&
+          isValidBook(incoming()) &&
+          incoming().approvalStatus == 'pending' &&
+          incoming().isVisible == false &&
+          incoming().submittedByUserId == request.auth.uid
+        )
+      );
+      allow update: if isValidId(bookId) && isAdmin();
+      allow delete: if isValidId(bookId) && isAdmin();
+    }
+
+    // --- Topics Catalog (Public Read, Admin Write) ---
+    match /topics/{topicId} {
+      allow get: if isValidId(topicId);
+      allow list: if true;
+      allow write: if isValidId(topicId) && isAdmin();
+    }
+
+    // --- User Topics (Topic Subscriptions) ---
+    match /user_topics/{userTopicId} {
+      allow get: if isValidId(userTopicId) && isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(userTopicId) &&
+        isSignedIn() &&
+        isValidUserTopic(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow delete: if isValidId(userTopicId) && isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Rooms Collection ---
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId);
+      allow list: if resource.data.visibility in ['public', 'unlisted', 'private'] || (isSignedIn() && resource.data.creatorId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(roomId) && (
+        isAdmin() || (
+          isSignedIn() &&
+          isValidRoom(incoming()) &&
+          incoming().creatorId == request.auth.uid
+        )
+      );
+      allow update: if isValidId(roomId) && (
+        isAdmin() || (
+          isSignedIn() &&
+          isValidRoom(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().creatorId == existing().creatorId &&
+          incoming().createdAt == existing().createdAt &&
+          (!('startedAt' in existing()) || existing().startedAt == null || ('startedAt' in incoming() && incoming().startedAt == existing().startedAt)) &&
+          (!('actualStartTime' in existing()) || existing().actualStartTime == null || ('actualStartTime' in incoming() && incoming().actualStartTime == existing().actualStartTime)) &&
+          (!('endedAt' in existing()) || existing().endedAt == null || ('endedAt' in incoming() && incoming().endedAt == existing().endedAt)) &&
+          (!('endTime' in existing()) || existing().endTime == null || ('endTime' in incoming() && incoming().endTime == existing().endTime)) &&
+          (
+            existing().creatorId == request.auth.uid ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'followerCount', 'likesCount', 'updatedAt'])
+          )
+        )
+      );
+      allow delete: if isValidId(roomId) && isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin());
+
+      // Room Active Members Subcollection
+      match /members/{memberId} {
+        allow get: if isValidId(memberId);
+        allow list: if resource.data.roomId == roomId;
+        allow create: if isValidId(memberId) &&
+          isSignedIn() &&
+          isValidRoomMember(incoming()) &&
+          (incoming().userId == request.auth.uid || get(/databases/$(database)/documents/rooms/$(roomId)).data.creatorId == request.auth.uid);
+        allow update: if isValidId(memberId) &&
+          isSignedIn() &&
+          isValidRoomMember(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().roomId == existing().roomId &&
+          incoming().userId == existing().userId &&
+          (existing().userId == request.auth.uid || get(/databases/$(database)/documents/rooms/$(roomId)).data.creatorId == request.auth.uid || isAdmin());
+        allow delete: if isValidId(memberId) &&
+          isSignedIn() &&
+          (existing().userId == request.auth.uid || get(/databases/$(database)/documents/rooms/$(roomId)).data.creatorId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // --- Room Follows (Alert Subscriptions - Distinct from Members) ---
+    match /room_follows/{followId} {
+      allow get: if isValidId(followId) && isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(followId) &&
+        isSignedIn() &&
+        isValidRoomFollow(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow delete: if isValidId(followId) && isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Book Follows (Gathering Schedule Notification Subscriptions) ---
+    match /book_follows/{followId} {
+      allow get: if isValidId(followId) && isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(followId) &&
+        isSignedIn() &&
+        isValidBookFollow(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow delete: if isValidId(followId) && isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Future User-to-User Follows (Dormant Graph) ---
+    match /user_follows/{followId} {
+      allow get: if isValidId(followId) && isSignedIn() && resource.data.followerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.followerId == request.auth.uid;
+      allow create: if isValidId(followId) &&
+        isSignedIn() &&
+        incoming().keys().hasAll(['id', 'followerId', 'targetUserId', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'followerId', 'targetUserId', 'createdAt']) &&
+        incoming().followerId == request.auth.uid &&
+        incoming().targetUserId is string && incoming().targetUserId.size() <= 128 &&
+        isValidTime(incoming().createdAt);
+      allow delete: if isValidId(followId) && isSignedIn() && existing().followerId == request.auth.uid;
+    }
+
+    // --- Moderation Reports (Safety Foundation) ---
+    match /moderation_reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create: if isValidId(reportId) &&
+        isSignedIn() &&
+        isValidModerationReport(incoming()) &&
+        incoming().reporterId == request.auth.uid;
+      allow update, delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // --- Audio Content Monetization System Rules ---
+    function isOperator() {
+      return isSignedIn() && (
+        isAdmin() ||
+        exists(/databases/$(database)/documents/operators/$(request.auth.uid))
+      );
+    }
+
+    match /creator_profiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOperator());
+      allow list: if isOperator();
+      allow create, update: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
+        incoming().userId == userId;
+    }
+
+    match /audio_contents/{contentId} {
+      allow get: if isValidId(contentId) && (
+        resource.data.reviewStatus == 'approved' ||
+        (isSignedIn() && resource.data.creatorId == request.auth.uid) ||
+        isOperator()
+      );
+      allow list: if resource.data.reviewStatus == 'approved' ||
+        (isSignedIn() && resource.data.creatorId == request.auth.uid) ||
+        isOperator();
+      allow create: if isValidId(contentId) &&
+        isSignedIn() &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().hasMeaningfulCommentary == true &&
+        incoming().reviewStatus == 'pending_review';
+      allow update: if isValidId(contentId) && isOperator();
+      allow delete: if isValidId(contentId) && isAdmin();
+    }
+
+    match /monetization_rates/{rateId} {
+      allow get: if isValidId(rateId);
+      allow list: if resource.data.currency == 'TOMAN';
+      allow create, update, delete: if isValidId(rateId) && isAdmin();
+    }
+
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if isValidId(userId) && isAdmin();
+    }
+
+    match /wallet_transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if isValidId(txId) && isAdmin();
+    }
+
+    match /monthly_settlements/{settlementId} {
+      allow get: if isValidId(settlementId) && isSignedIn() && (resource.data.creatorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.creatorId == request.auth.uid || isAdmin());
+      allow write: if isValidId(settlementId) && isAdmin();
+    }
+
+    // --- Admin Audit Logs & Platform Configuration ---
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isAdmin() || isOperator();
+      allow create: if isValidId(logId) && (isAdmin() || isOperator()) &&
+        incoming().adminId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /platform_settings/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if resource.data.allowNewRoomCreation is bool;
+      allow write: if isValidId(configId) && isAdmin();
+    }
+  }
+}

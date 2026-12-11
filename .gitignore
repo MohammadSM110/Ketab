@@ -1,0 +1,20 @@
+node_modules/
+build/
+dist/
+dev-dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Android Signing & Firebase Native Secrets
+*.jks
+*.keystore
+*.p12
+android/keystore.properties
+android/app/google-services.json
+.capacitor/
+.ketabgap-*.json
+
+

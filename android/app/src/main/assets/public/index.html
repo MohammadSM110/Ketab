@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>LibRoom</title>
+    <meta name="description" content="A modern social network for book lovers and book gatherings across Web and Android." />
+    <meta property="og:title" content="LibRoom" />
+    <meta property="og:description" content="A modern social network for book lovers and book gatherings across Web and Android." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F2EEE5" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="LibRoom" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="font" href="/fonts/digi-hamishe-regular.woff2" type="font/woff2" crossorigin="anonymous" />
+    <link rel="preload" as="font" href="/fonts/digi-hamishe-bold.woff2" type="font/woff2" crossorigin="anonymous" />
+    <script>
+      // LibRoom - Environment compatibility & Vite HMR WebSocket suppression
+      (function() {
+        // 1. Suppress console.error for Vite HMR WebSocket errors
+        var originalConsoleError = console.error;
+        console.error = function() {
+          var firstArg = arguments[0];
+          if (
+            typeof firstArg === 'string' &&
+            (firstArg.indexOf('[vite]') !== -1 ||
+             firstArg.indexOf('WebSocket') !== -1 ||
+             firstArg.indexOf('closed without opened') !== -1 ||
+             firstArg.indexOf('vite:ws') !== -1)
+          ) {
+            return;
+          }
+          originalConsoleError.apply(console, arguments);
+        };
+
+        // 2. Suppress unhandled promise rejections from Vite WebSocket
+        window.addEventListener('unhandledrejection', function(event) {
+          var reason = event.reason;
+          var text = (reason && (reason.message || reason.stack || String(reason))) || '';
+          if (
+            text.indexOf('WebSocket') !== -1 ||
+            text.indexOf('vite:ws') !== -1 ||
+            text.indexOf('closed without opened') !== -1 ||
+            text.indexOf('@vite/client') !== -1
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }, true);
+
+        // 3. Suppress window errors from Vite WebSocket
+        window.addEventListener('error', function(event) {
+          var text = (event && (event.message || (event.error && event.error.message))) || '';
+          var filename = (event && event.filename) || '';
+          if (
+            text.indexOf('WebSocket') !== -1 ||
+            text.indexOf('vite:ws') !== -1 ||
+            text.indexOf('closed without opened') !== -1 ||
+            filename.indexOf('@vite/client') !== -1
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }, true);
+
+        // 4. Safely handle Vite HMR/ping WebSockets in non-HMR environment
+        if (typeof window !== 'undefined' && window.WebSocket) {
+          var NativeWebSocket = window.WebSocket;
+          var createEvent = function(type, init) {
+            try {
+              if (type === 'close' && typeof CloseEvent === 'function') {
+                return new CloseEvent('close', init || { wasClean: true, code: 1000, reason: '' });
+              }
+              if (typeof Event === 'function') {
+                return new Event(type);
+              }
+            } catch (e) {}
+            var fallback = { type: type };
+            if (init) {
+              for (var k in init) fallback[k] = init[k];
+            }
+            return fallback;
+          };
+
+          var isViteProtocol = function(url, protocols) {
+            var list = Array.isArray(protocols) ? protocols : (protocols ? [protocols] : []);
+            for (var i = 0; i < list.length; i++) {
+              if (list[i] === 'vite-hmr' || list[i] === 'vite-ping') {
+                return list[i];
+              }
+            }
+            if (typeof url === 'string' && (url.indexOf('vite-hmr') !== -1 || url.indexOf('vite-ping') !== -1)) {
+              return url.indexOf('vite-ping') !== -1 ? 'vite-ping' : 'vite-hmr';
+            }
+            return null;
+          };
+
+          var PatchedWebSocket = function(url, protocols) {
+            var viteProto = isViteProtocol(url, protocols);
+            if (viteProto) {
+              var listeners = {};
+              var mockWs = {
+                readyState: 0,
+                OPEN: 1,
+                CLOSED: 3,
+                CLOSING: 2,
+                CONNECTING: 0,
+                url: String(url || ''),
+                protocol: viteProto,
+                binaryType: 'blob',
+                bufferedAmount: 0,
+                extensions: '',
+                onopen: null,
+                onmessage: null,
+                onerror: null,
+                onclose: null,
+                send: function() {},
+                dispatchEvent: function(evt) {
+                  if (!evt || !evt.type) return true;
+                  var entries = (listeners[evt.type] || []).slice();
+                  var remaining = [];
+                  for (var i = 0; i < entries.length; i++) {
+                    var entry = entries[i];
+                    if (!entry.once) remaining.push(entry);
+                  }
+                  listeners[evt.type] = remaining;
+                  for (var j = 0; j < entries.length; j++) {
+                    try {
+                      if (typeof entries[j].fn === 'function') {
+                        entries[j].fn.call(mockWs, evt);
+                      } else if (entries[j].fn && typeof entries[j].fn.handleEvent === 'function') {
+                        entries[j].fn.handleEvent(evt);
+                      }
+                    } catch (e) {}
+                  }
+                  return true;
+                },
+                close: function(code, reason) {
+                  if (mockWs.readyState === 3) return;
+                  mockWs.readyState = 3;
+                  var closeEvt = createEvent('close', {
+                    wasClean: true,
+                    code: typeof code === 'number' ? code : 1000,
+                    reason: typeof reason === 'string' ? reason : ''
+                  });
+                  if (typeof mockWs.onclose === 'function') {
+                    try { mockWs.onclose.call(mockWs, closeEvt); } catch (e) {}
+                  }
+                  mockWs.dispatchEvent(closeEvt);
+                },
+                addEventListener: function(type, fn, options) {
+                  if (!fn) return;
+                  var once = Boolean(options && typeof options === 'object' ? options.once : false);
+                  if (type === 'open' && mockWs.readyState === 1) {
+                    setTimeout(function() {
+                      if (mockWs.readyState === 1) {
+                        var openEvt = createEvent('open');
+                        try {
+                          if (typeof fn === 'function') fn.call(mockWs, openEvt);
+                          else if (fn.handleEvent) fn.handleEvent(openEvt);
+                        } catch (e) {}
+                      }
+                    }, 0);
+                    return;
+                  }
+                  if (!listeners[type]) listeners[type] = [];
+                  listeners[type].push({ fn: fn, once: once });
+                },
+                removeEventListener: function(type, fn) {
+                  if (!listeners[type]) return;
+                  listeners[type] = listeners[type].filter(function(entry) { return entry.fn !== fn; });
+                }
+              };
+
+              setTimeout(function() {
+                if (mockWs.readyState === 0) {
+                  mockWs.readyState = 1;
+                  var openEvt = createEvent('open');
+                  if (typeof mockWs.onopen === 'function') {
+                    try { mockWs.onopen.call(mockWs, openEvt); } catch (e) {}
+                  }
+                  mockWs.dispatchEvent(openEvt);
+                }
+              }, 0);
+
+              return mockWs;
+            }
+
+            return protocols !== undefined
+              ? new NativeWebSocket(url, protocols)
+              : new NativeWebSocket(url);
+          };
+
+          PatchedWebSocket.prototype = NativeWebSocket.prototype;
+          PatchedWebSocket.CONNECTING = NativeWebSocket.CONNECTING;
+          PatchedWebSocket.OPEN = NativeWebSocket.OPEN;
+          PatchedWebSocket.CLOSING = NativeWebSocket.CLOSING;
+          PatchedWebSocket.CLOSED = NativeWebSocket.CLOSED;
+          window.WebSocket = PatchedWebSocket;
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-BiobDnS3.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/p-Ct2aBEue-DSA0eRZM.js">
+    <link rel="modulepreload" crossorigin href="/assets/p-ZjP4CjeZ-DJ1DGIsW.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-CwiNi0UP.css">
+  <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
+  <body class="bg-[#F2EEE5] text-[#26364A] antialiased selection:bg-[#C1A46B]/25 selection:text-[#26364A]">
+    <div id="root"></div>
+  </body>
+</html>
+
