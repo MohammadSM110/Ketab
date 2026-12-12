@@ -1,0 +1,17 @@
+---
+deployment:
+  tasks:
+    - 'export DEPLOYPATH="$HOME/public_html"'
+    - 'test -d "$DEPLOYPATH" || mkdir -p "$DEPLOYPATH"'
+    - 'export PATH="$HOME/.local/bin:$HOME/bin:$PATH"'
+    - '[ -f "$HOME/.profile" ] && . "$HOME/.profile" || true'
+    - '[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc" || true'
+    - 'command -v npm >/dev/null 2>&1 || { echo "Error: npm was not found in PATH. Enable Node.js in cPanel or configure PATH." >&2; exit 1; }'
+    - 'NODE_ENV=development npm install --no-audit --no-fund'
+    - 'rm -rf dist'
+    - 'NODE_ENV=production npm run build'
+    - 'test -f dist/index.html'
+    - 'if command -v rsync >/dev/null 2>&1; then rsync -rlt --delete --no-o --no-g --exclude=".well-known/" --exclude="cgi-bin/" --exclude=".env*" --exclude=".git*" dist/ "$DEPLOYPATH/"; else find "$DEPLOYPATH" -mindepth 1 -maxdepth 1 ! -name ".well-known" ! -name "cgi-bin" -exec rm -rf {} + && cp -Rp dist/. "$DEPLOYPATH/"; fi'
+    - 'rm -rf "$DEPLOYPATH"/.env* "$DEPLOYPATH"/.git*'
+    - 'find "$DEPLOYPATH" -mindepth 1 -type d ! -path "$DEPLOYPATH/.well-known*" ! -path "$DEPLOYPATH/cgi-bin*" -exec chmod 755 {} +'
+    - 'find "$DEPLOYPATH" -mindepth 1 -type f ! -path "$DEPLOYPATH/.well-known/*" ! -path "$DEPLOYPATH/cgi-bin/*" -exec chmod 644 {} +'
