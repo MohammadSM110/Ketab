@@ -26,7 +26,7 @@
   RewriteBase /
 
   # Block accidental exposure of raw source/config files if repo shares webroot
-  RewriteRule ^(src|\.git|node_modules)/ - [F,L]
+  RewriteRule ^(src|scripts|\.git|node_modules)/ - [F,L]
   RewriteRule ^(package\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|server\.ts|\.cpanel\.yml|\.npmrc)$ - [F,L]
 
   # Allow existing files and directories (assets, covers, avatars, fonts, well-known)
