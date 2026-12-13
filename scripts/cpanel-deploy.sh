@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+cd "$REPO_ROOT"
+
 if [ -z "${HOME:-}" ]; then
   HOME="$(cd ~ 2>/dev/null && pwd -P || true)"
   export HOME
