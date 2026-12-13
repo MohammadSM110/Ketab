@@ -1,0 +1,39 @@
+# Apache / LiteSpeed configuration for LibRoom (copied to dist/.htaccess on build)
+
+<IfModule mod_mime.c>
+  AddType application/javascript .js .mjs
+  AddType text/css .css
+  AddType application/manifest+json .webmanifest
+  AddType application/json .json
+  AddType font/woff2 .woff2
+  AddType image/svg+xml .svg
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Prevent stale HTML or Service Worker caching across deployments
+  <FilesMatch "^(index\.html|sw\.js|sw-push\.js|registerSW\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+
+  # Long-lived immutable cache for hashed Vite build bundles
+  <FilesMatch "\.(js|mjs|css|woff2)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Allow existing files and directories (assets, covers, avatars, fonts, well-known)
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Return 404 for missing static assets instead of HTML (avoids MIME type errors)
+  RewriteRule \.(js|mjs|ts|tsx|css|map|json|webmanifest|woff2?|png|jpe?g|webp|svg|ico)$ - [R=404,L]
+
+  # SPA fallback for client-side routes (/web, /explore, /room/:id, etc.)
+  RewriteRule . /index.html [L]
+</IfModule>

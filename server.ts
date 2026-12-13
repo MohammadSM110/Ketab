@@ -43,6 +43,8 @@ app.use((req, res, next) => {
     'capacitor://localhost',
     'https://ketabgap.ir',
     'https://www.ketabgap.ir',
+    'https://libroom.ir',
+    'https://www.libroom.ir',
   ]);
   if (process.env.APP_URL) {
     allowedOrigins.add(process.env.APP_URL.replace(/\/$/, ''));
@@ -3548,8 +3550,11 @@ async function startServer() {
         },
       })
     );
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.resolve('dist/index.html'));
+    app.get('*', (req: Request, res: Response) => {
+      if (/\.(?:js|mjs|ts|tsx|css|map|json|webmanifest|woff2?|png|jpe?g|webp|svg|ico)$/i.test(req.path)) {
+        return res.status(404).type('text/plain').send('Not found');
+      }
+      return res.sendFile(path.resolve('dist/index.html'));
     });
   }
 
