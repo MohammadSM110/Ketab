@@ -1,6 +1,11 @@
 #!/bin/sh
 set -e
 
+if [ -z "${HOME:-}" ]; then
+  HOME="$(cd ~ 2>/dev/null && pwd -P || true)"
+  export HOME
+fi
+
 DEPLOYPATH="${DEPLOYPATH:-$HOME/public_html}"
 mkdir -p "$DEPLOYPATH"
 
@@ -71,11 +76,15 @@ if [ -n "$BEST_BIN" ]; then
 fi
 
 if ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
-  echo "Error: Node.js / npm was not found in PATH. Enable Node.js (v20.19+ or v22+) in cPanel." >&2
+  echo "Error: Node.js / npm was not found on this server. Enable Node.js (v20.19+ or v22.12+) in cPanel." >&2
   exit 1
 fi
 
 echo "Using Node $(node -v) and npm $(npm -v) from $(command -v node)"
+if [ "$BEST_VER_NUM" -lt 20019000 ]; then
+  echo "Error: Vite 8 requires Node.js >= 20.19.0 or >= 22.12.0, but found $(node -v)." >&2
+  exit 1
+fi
 
 SRC_DIR="$(pwd -P)"
 DST_DIR="$(cd "$DEPLOYPATH" && pwd -P)"
