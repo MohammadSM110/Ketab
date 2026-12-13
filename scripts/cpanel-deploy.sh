@@ -1,16 +1,18 @@
 #!/bin/sh
-set -eu
+set -e
 
 DEPLOYPATH="${DEPLOYPATH:-$HOME/public_html}"
 mkdir -p "$DEPLOYPATH"
 
-# Load shell profiles if present (without failing under set -e)
-if [ -f "$HOME/.profile" ]; then
-  . "$HOME/.profile" || true
+# Load shell profiles safely (disable set -e during profile/bashrc sourcing; avoid set -u for /etc/bashrc PS1 checks)
+set +e
+if [ -n "${HOME:-}" ] && [ -f "$HOME/.profile" ]; then
+  . "$HOME/.profile" >/dev/null 2>&1 || true
 fi
-if [ -f "$HOME/.bashrc" ]; then
-  . "$HOME/.bashrc" || true
+if [ -n "${HOME:-}" ] && [ -f "$HOME/.bashrc" ]; then
+  . "$HOME/.bashrc" >/dev/null 2>&1 || true
 fi
+set -e
 
 # Collect candidate Node.js / npm bin directories and pick the highest Node version
 BEST_BIN=""
@@ -20,16 +22,18 @@ check_candidate_dir() {
   cand="$1"
   if [ -x "$cand/npm" ] && [ -x "$cand/node" ]; then
     ver="$("$cand/node" -p "process.versions.node" 2>/dev/null || true)"
-    if [ -n "$ver" ]; then
-      maj="$(printf '%s' "$ver" | cut -d. -f1)"
-      min="$(printf '%s' "$ver" | cut -d. -f2)"
-      pat="$(printf '%s' "$ver" | cut -d. -f3 | sed 's/[^0-9].*//')"
-      ver_num=$(( ${maj:-0} * 1000000 + ${min:-0} * 1000 + ${pat:-0} ))
-      if [ "$ver_num" -gt "$BEST_VER_NUM" ]; then
-        BEST_VER_NUM="$ver_num"
-        BEST_BIN="$cand"
-      fi
-    fi
+    case "$ver" in
+      [0-9]*.[0-9]*.[0-9]*)
+        maj="$(printf '%s' "$ver" | cut -d. -f1 | tr -cd '0-9')"
+        min="$(printf '%s' "$ver" | cut -d. -f2 | tr -cd '0-9')"
+        pat="$(printf '%s' "$ver" | cut -d. -f3 | tr -cd '0-9')"
+        ver_num=$(( ${maj:-0} * 1000000 + ${min:-0} * 1000 + ${pat:-0} ))
+        if [ "$ver_num" -gt "$BEST_VER_NUM" ]; then
+          BEST_VER_NUM="$ver_num"
+          BEST_BIN="$cand"
+        fi
+        ;;
+    esac
   fi
 }
 
@@ -37,7 +41,9 @@ check_candidate_dir() {
 OLD_IFS="$IFS"
 IFS=":"
 for p in $PATH; do
-  [ -n "$p" ] && check_candidate_dir "$p"
+  if [ -n "$p" ]; then
+    check_candidate_dir "$p"
+  fi
 done
 IFS="$OLD_IFS"
 
