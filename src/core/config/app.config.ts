@@ -40,6 +40,35 @@ export interface AppConfig {
 const DEFAULT_NATIVE_API_BASE_URL =
   'https://ais-pre-6aruu32bxxxcn2bjdrbkzk-447397117272.europe-west2.run.app';
 
+function isLocalHostname(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(url) ||
+    /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(url);
+}
+
+function normalizeSecureHttpOrigin(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/$/, '');
+  if (!trimmed) return '';
+  if (/^http:\/\//i.test(trimmed) && !isLocalHostname(trimmed)) {
+    return trimmed.replace(/^http:\/\//i, 'https://');
+  }
+  return trimmed;
+}
+
+function normalizeSecureWsOrigin(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/$/, '');
+  if (!trimmed) return '';
+  if (/^http:\/\//i.test(trimmed) && !isLocalHostname(trimmed)) {
+    return trimmed.replace(/^http:\/\//i, 'wss://');
+  }
+  if (/^https:\/\//i.test(trimmed)) {
+    return trimmed.replace(/^https:\/\//i, 'wss://');
+  }
+  if (/^ws:\/\//i.test(trimmed) && !isLocalHostname(trimmed)) {
+    return trimmed.replace(/^ws:\/\//i, 'wss://');
+  }
+  return trimmed;
+}
+
 const env = (typeof import.meta !== 'undefined' && import.meta.env) ? import.meta.env : (process.env || {});
 
 const firebaseConfig: FirebaseClientConfig = {
@@ -68,9 +97,9 @@ export const appConfig: AppConfig = {
   appEnv: (env.VITE_APP_ENV as 'development' | 'production') || (env.PROD ? 'production' : 'development'),
   defaultLocale: 'fa',
   defaultDirection: 'rtl',
-  apiBaseUrl: (env.VITE_API_BASE_URL || '').replace(/\/$/, ''),
-  wsBaseUrl: (env.VITE_WS_BASE_URL || '').replace(/\/$/, ''),
-  livekitUrl: env.VITE_LIVEKIT_URL || '',
+  apiBaseUrl: normalizeSecureHttpOrigin(env.VITE_API_BASE_URL || ''),
+  wsBaseUrl: normalizeSecureWsOrigin(env.VITE_WS_BASE_URL || ''),
+  livekitUrl: normalizeSecureWsOrigin(env.VITE_LIVEKIT_URL || ''),
   superAdminEmail: env.VITE_SUPER_ADMIN_EMAIL || 'Metalsut93@gmail.com',
   firebase: firebaseConfig,
   isFirebaseConfigured: hasRequiredFirebaseKeys,
@@ -112,11 +141,11 @@ export function resolveWsUrl(path: string): string {
     return `${appConfig.wsBaseUrl}${normalizedPath}`;
   }
   if (appConfig.apiBaseUrl) {
-    const wsOrigin = appConfig.apiBaseUrl.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+    const wsOrigin = normalizeSecureWsOrigin(appConfig.apiBaseUrl).replace(/^http:/i, 'ws:');
     return `${wsOrigin}${normalizedPath}`;
   }
   if (isNativeCapacitorRuntime()) {
-    const wsOrigin = DEFAULT_NATIVE_API_BASE_URL.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+    const wsOrigin = DEFAULT_NATIVE_API_BASE_URL.replace(/^https:/i, 'wss:');
     return `${wsOrigin}${normalizedPath}`;
   }
   if (typeof window !== 'undefined') {
