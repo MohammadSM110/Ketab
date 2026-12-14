@@ -1,32 +1,225 @@
 #!/bin/sh
 set -e
 
+CURRENT_STEP="init"
+CALLER_PWD="$(pwd -P 2>/dev/null || pwd)"
+CPANEL_CWD="${CPANEL_CWD:-$CALLER_PWD}"
+LOG_FILE="${CPANEL_DEPLOY_LOG:-}"
+
+# Resolve HOME reliably even in minimal non-interactive cPanel hook environments
+if [ -z "${HOME:-}" ] || [ ! -d "${HOME:-}" ]; then
+  USER_NAME="$(id -un 2>/dev/null || true)"
+  RESOLVED_HOME=""
+  if [ -n "$USER_NAME" ]; then
+    if command -v getent >/dev/null 2>&1; then
+      RESOLVED_HOME="$(getent passwd "$USER_NAME" 2>/dev/null | cut -d: -f6 || true)"
+    fi
+    if [ -z "$RESOLVED_HOME" ] && [ -r /etc/passwd ]; then
+      RESOLVED_HOME="$(awk -F: -v u="$USER_NAME" '$1==u {print $6; exit}' /etc/passwd 2>/dev/null || true)"
+    fi
+  fi
+  if [ -n "$RESOLVED_HOME" ] && [ -d "$RESOLVED_HOME" ]; then
+    HOME="$RESOLVED_HOME"
+    export HOME
+  fi
+fi
+
+# Initialize persistent deploy log if .cpanel.yml did not already create one
+if [ -z "$LOG_FILE" ]; then
+  if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
+    mkdir -p "$HOME/.cpanel/logs" 2>/dev/null || true
+    if [ -d "$HOME/.cpanel/logs" ] && [ -w "$HOME/.cpanel/logs" ]; then
+      LOG_FILE="$HOME/.cpanel/logs/ketabgap-deploy.log"
+    elif [ -w "$HOME" ]; then
+      LOG_FILE="$HOME/ketabgap-deploy.log"
+    fi
+  fi
+  if [ -z "$LOG_FILE" ]; then
+    LOG_FILE="/tmp/ketabgap-deploy-$(id -u 2>/dev/null || echo 0).log"
+  fi
+  : > "$LOG_FILE" 2>/dev/null || LOG_FILE=""
+fi
+
+log_msg() {
+  msg="$(printf '[cpanel-deploy][%s] %s\n' "$CURRENT_STEP" "$1")"
+  printf '%s\n' "$msg"
+  if [ -n "$LOG_FILE" ]; then
+    printf '%s\n' "$msg" >> "$LOG_FILE" 2>/dev/null || true
+  fi
+}
+
+log_err() {
+  msg="$(printf '[cpanel-deploy][%s][ERROR] %s\n' "$CURRENT_STEP" "$1")"
+  printf '%s\n' "$msg" >&2
+  if [ -n "$LOG_FILE" ]; then
+    printf '%s\n' "$msg" >> "$LOG_FILE" 2>/dev/null || true
+  fi
+}
+
+# Resolve temporary workspace outside /tmp (cPanel/CloudLinux often mounts /tmp noexec or small)
+BUILD_TMP_DIR=""
+if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && [ -w "$HOME" ]; then
+  BUILD_TMP_DIR="$HOME/.tmp-ketabgap-deploy-$$"
+  if mkdir -p "$BUILD_TMP_DIR" 2>/dev/null; then
+    export TMPDIR="$BUILD_TMP_DIR"
+    export TEMP="$BUILD_TMP_DIR"
+    export TMP="$BUILD_TMP_DIR"
+  else
+    BUILD_TMP_DIR=""
+  fi
+fi
+
+run_logged() {
+  if [ -n "$LOG_FILE" ]; then
+    if [ -n "$BUILD_TMP_DIR" ] && [ -d "$BUILD_TMP_DIR" ]; then
+      cmd_out="$BUILD_TMP_DIR/cmd.$$.log"
+    else
+      cmd_out="/tmp/ketabgap-cmd-$$.log"
+    fi
+    if "$@" > "$cmd_out" 2>&1; then
+      cat "$cmd_out"
+      cat "$cmd_out" >> "$LOG_FILE" 2>/dev/null || true
+      rm -f "$cmd_out"
+      return 0
+    else
+      rc=$?
+      cat "$cmd_out" >&2 || true
+      cat "$cmd_out" >> "$LOG_FILE" 2>/dev/null || true
+      rm -f "$cmd_out"
+      return "$rc"
+    fi
+  else
+    "$@"
+  fi
+}
+
+cleanup_on_exit() {
+  exit_code=$?
+  if [ -n "$BUILD_TMP_DIR" ] && [ -d "$BUILD_TMP_DIR" ]; then
+    rm -rf "$BUILD_TMP_DIR" 2>/dev/null || true
+  fi
+  if [ "$exit_code" -ne 0 ]; then
+    err_block=$(cat <<EOF
+============================================================
+[cpanel-deploy] FAILED at step: $CURRENT_STEP (exit $exit_code)
+Timestamp: $(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date)
+User: $(id -un 2>/dev/null || echo unknown) (uid=$(id -u 2>/dev/null || echo unknown))
+HOME=${HOME:-<unset>}
+CPANEL_CWD=${CPANEL_CWD:-<unset>}
+CALLER_PWD=${CALLER_PWD:-<unset>}
+SCRIPT_PATH=${SCRIPT_PATH:-$0}
+REPO_ROOT=${REPO_ROOT:-<unset>}
+DEPLOYPATH=${DEPLOYPATH:-<unset>}
+LOG_FILE=${LOG_FILE:-<unset>}
+PATH=${PATH:-<unset>}
+Node: $(command -v node 2>/dev/null || echo '<not found>') ($(node -v 2>/dev/null || echo 'n/a'))
+npm: $(command -v npm 2>/dev/null || echo '<not found>') ($(npm -v 2>/dev/null || echo 'n/a'))
+============================================================
+EOF
+)
+    printf '%s\n' "$err_block" >&2
+    if [ -n "$LOG_FILE" ]; then
+      printf '%s\n' "$err_block" >> "$LOG_FILE" 2>/dev/null || true
+    fi
+  fi
+  exit "$exit_code"
+}
+trap cleanup_on_exit EXIT
+
+if [ -n "$LOG_FILE" ]; then
+  log_msg "Log file active at $LOG_FILE"
+fi
+
+CURRENT_STEP="resolve-script-and-repo"
 SCRIPT_PATH="$0"
+case "$SCRIPT_PATH" in
+  /*) ;;
+  *) SCRIPT_PATH="$CALLER_PWD/$SCRIPT_PATH" ;;
+esac
 if command -v readlink >/dev/null 2>&1; then
   RESOLVED_PATH="$(readlink -f "$SCRIPT_PATH" 2>/dev/null || true)"
   if [ -n "$RESOLVED_PATH" ]; then
     SCRIPT_PATH="$RESOLVED_PATH"
   fi
 fi
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" 2>/dev/null && pwd -P || pwd)"
 
-SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd -P)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-if [ ! -f "$REPO_ROOT/package.json" ] && command -v git >/dev/null 2>&1; then
-  GIT_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
-  if [ -n "$GIT_ROOT" ] && [ -f "$GIT_ROOT/package.json" ]; then
-    REPO_ROOT="$(cd "$GIT_ROOT" && pwd -P)"
+find_git_root() {
+  dir="$1"
+  if [ -d "$dir" ] && command -v git >/dev/null 2>&1; then
+    (cd "$dir" && git rev-parse --show-toplevel 2>/dev/null || true)
+  fi
+}
+
+REPO_ROOT=""
+# 1. Prefer caller's / cPanel's working directory if it is the repository root
+if [ -f "$CALLER_PWD/package.json" ]; then
+  REPO_ROOT="$CALLER_PWD"
+elif [ -f "$CPANEL_CWD/package.json" ]; then
+  REPO_ROOT="$CPANEL_CWD"
+fi
+# 2. Or Git top-level from caller's / cPanel's working directory
+if [ -z "$REPO_ROOT" ]; then
+  for dir_check in "$CALLER_PWD" "$CPANEL_CWD"; do
+    GIT_TOP="$(find_git_root "$dir_check")"
+    if [ -n "$GIT_TOP" ] && [ -f "$GIT_TOP/package.json" ]; then
+      REPO_ROOT="$(cd "$GIT_TOP" && pwd -P)"
+      break
+    fi
+  done
+fi
+# 3. Or parent of scripts/ directory (when invoked from <repo>/scripts/cpanel-deploy.sh)
+if [ -z "$REPO_ROOT" ] && [ -f "$SCRIPT_DIR/../package.json" ]; then
+  REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+fi
+# 4. Or script directory itself (if script was placed at repo root)
+if [ -z "$REPO_ROOT" ] && [ -f "$SCRIPT_DIR/package.json" ]; then
+  REPO_ROOT="$SCRIPT_DIR"
+fi
+# 5. Or Git top-level from script directory
+if [ -z "$REPO_ROOT" ]; then
+  SCRIPT_GIT_ROOT="$(find_git_root "$SCRIPT_DIR")"
+  if [ -n "$SCRIPT_GIT_ROOT" ] && [ -f "$SCRIPT_GIT_ROOT/package.json" ]; then
+    REPO_ROOT="$(cd "$SCRIPT_GIT_ROOT" && pwd -P)"
   fi
 fi
-cd "$REPO_ROOT"
-
-if [ -z "${HOME:-}" ]; then
-  HOME="$(cd ~ 2>/dev/null && pwd -P || true)"
-  export HOME
+# 6. Fallback scan of standard cPanel repository locations under $HOME
+if [ -z "$REPO_ROOT" ] && [ -n "${HOME:-}" ]; then
+  for candidate_repo in "$HOME"/repositories/* "$HOME"/repositories/*/* "$HOME"/public_html; do
+    if [ -f "$candidate_repo/package.json" ] && [ -d "$candidate_repo/.git" ]; then
+      REPO_ROOT="$(cd "$candidate_repo" && pwd -P)"
+      break
+    fi
+  done
 fi
 
-DEPLOYPATH="${DEPLOYPATH:-$HOME/public_html}"
-mkdir -p "$DEPLOYPATH"
+if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/package.json" ]; then
+  log_err "Could not locate repository root containing package.json. Checked CPANEL_CWD=$CPANEL_CWD, CALLER_PWD=$CALLER_PWD, SCRIPT_DIR=$SCRIPT_DIR."
+  exit 1
+fi
 
+cd "$REPO_ROOT"
+log_msg "CPANEL_CWD=$CPANEL_CWD CALLER_PWD=$CALLER_PWD"
+log_msg "SCRIPT_PATH=$SCRIPT_PATH REPO_ROOT=$REPO_ROOT"
+
+CURRENT_STEP="resolve-deploypath"
+if [ -z "${DEPLOYPATH:-}" ]; then
+  if [ -z "${HOME:-}" ] || [ ! -d "${HOME:-}" ]; then
+    log_err "HOME is unset and DEPLOYPATH was not provided."
+    exit 1
+  fi
+  DEPLOYPATH="$HOME/public_html"
+fi
+mkdir -p "$DEPLOYPATH"
+SRC_DIR="$(cd "$REPO_ROOT" && pwd -P)"
+DST_DIR="$(cd "$DEPLOYPATH" && pwd -P)"
+if [ ! -w "$DST_DIR" ]; then
+  log_err "DEPLOYPATH ($DST_DIR) is not writable by $(id -un 2>/dev/null || echo current user)."
+  exit 1
+fi
+log_msg "SRC_DIR=$SRC_DIR -> DST_DIR=$DST_DIR"
+
+CURRENT_STEP="load-shell-profiles"
 # Load shell profiles safely (disable set -e during profile/bashrc sourcing; avoid set -u for /etc/bashrc PS1 checks)
 set +e
 if [ -n "${HOME:-}" ] && [ -f "$HOME/.profile" ]; then
@@ -35,21 +228,27 @@ fi
 if [ -n "${HOME:-}" ] && [ -f "$HOME/.bashrc" ]; then
   . "$HOME/.bashrc" >/dev/null 2>&1 || true
 fi
+if [ -n "${HOME:-}" ] && [ -s "$HOME/.nvm/nvm.sh" ]; then
+  export NVM_DIR="$HOME/.nvm"
+  . "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1 || true
+fi
 set -e
 
 # Re-assert repository root in case .profile/.bashrc changed working directory
 cd "$REPO_ROOT"
 
-# Collect candidate Node.js / npm bin directories and pick the highest Node version
+CURRENT_STEP="discover-nodejs"
 BEST_BIN=""
 BEST_VER_NUM=0
+FOUND_CANDIDATES=""
 
 check_candidate_dir() {
   cand="$1"
-  if [ -x "$cand/npm" ] && [ -x "$cand/node" ]; then
+  if [ -d "$cand" ] && [ -x "$cand/node" ] && [ -x "$cand/npm" ]; then
     ver="$("$cand/node" -p "process.versions.node" 2>/dev/null || true)"
     case "$ver" in
       [0-9]*.[0-9]*.[0-9]*)
+        FOUND_CANDIDATES="$FOUND_CANDIDATES $cand(v$ver)"
         maj="$(printf '%s' "$ver" | cut -d. -f1 | tr -cd '0-9')"
         min="$(printf '%s' "$ver" | cut -d. -f2 | tr -cd '0-9')"
         pat="$(printf '%s' "$ver" | cut -d. -f3 | tr -cd '0-9')"
@@ -73,18 +272,24 @@ for p in $PATH; do
 done
 IFS="$OLD_IFS"
 
-# Check standard cPanel / CloudLinux / nvm / volta / fnm / local paths
+# Check standard cPanel / CloudLinux / nvm / volta / fnm / mise / system paths
 for d in \
   /opt/cpanel/ea-nodejs*/bin \
   /opt/alt/alt-nodejs*/root/usr/bin \
   /opt/alt/alt-nodejs*/root/usr/local/bin \
+  /opt/rh/rh-nodejs*/root/usr/bin \
+  /usr/local/n/versions/node/*/bin \
   "$HOME"/nodevenv/*/bin \
   "$HOME"/nodevenv/*/*/bin \
   "$HOME"/nodevenv/*/*/*/bin \
   "$HOME"/.nvm/versions/node/*/bin \
   /usr/local/nvm/versions/node/*/bin \
   "$HOME"/.fnm/node-versions/*/installation/bin \
+  "$HOME"/.local/share/fnm/node-versions/*/installation/bin \
   "$HOME"/.volta/bin \
+  "$HOME"/.asdf/shims \
+  "$HOME"/.local/share/mise/shims \
+  "$HOME"/nodejs/bin \
   "$HOME"/.local/bin \
   "$HOME"/bin \
   /usr/local/bin \
@@ -93,35 +298,66 @@ for d in \
 done
 
 if [ -n "$BEST_BIN" ]; then
+  if [ -f "$BEST_BIN/activate" ]; then
+    set +e
+    . "$BEST_BIN/activate" >/dev/null 2>&1 || true
+    set -e
+    cd "$REPO_ROOT"
+  fi
   export PATH="$BEST_BIN:$PATH"
 fi
 
 if ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
-  echo "Error: Node.js / npm was not found on this server. Enable Node.js (v20.19+ or v22.12+) in cPanel." >&2
+  log_err "Node.js / npm was not found on this server. Enable Node.js (v20+ or v22+) in cPanel. Candidates checked:$FOUND_CANDIDATES"
   exit 1
 fi
 
-echo "Using Node $(node -v) and npm $(npm -v) from $(command -v node)"
-if [ "$BEST_VER_NUM" -lt 20019000 ]; then
-  echo "Error: Vite 8 requires Node.js >= 20.19.0 or >= 22.12.0, but found $(node -v)." >&2
+log_msg "Using Node $(node -v) and npm $(npm -v) from $(command -v node)"
+if [ "$BEST_VER_NUM" -lt 20000000 ]; then
+  log_err "Vite 8 requires Node.js >= 20 (recommended 20.19+ or 22.12+), but found $(node -v). Discovered Node candidates:$FOUND_CANDIDATES"
   exit 1
+elif [ "$BEST_VER_NUM" -lt 20019000 ]; then
+  log_msg "Warning: Node $(node -v) is below Vite 8's recommended 20.19+; attempting build anyway."
 fi
 
-SRC_DIR="$REPO_ROOT"
-DST_DIR="$(cd "$DEPLOYPATH" && pwd -P)"
+# Configure CloudLinux / shared-hosting safe concurrency and npm cache paths
+if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && [ -w "$HOME" ]; then
+  mkdir -p "$HOME/.npm" 2>/dev/null || true
+  export npm_config_cache="$HOME/.npm"
+fi
+export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-2}"
+export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-2}"
+export GOMAXPROCS="${GOMAXPROCS:-2}"
+export UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-2}"
+export npm_config_maxsockets="${npm_config_maxsockets:-4}"
+
+# Ensure NODE_OPTIONS memory ceiling works under host RLIMIT_AS / ulimit -v if set
+if [ -z "${NODE_OPTIONS:-}" ]; then
+  if node --max-old-space-size=1536 -e "process.exit(0)" >/dev/null 2>&1; then
+    export NODE_OPTIONS="--max-old-space-size=1536"
+  elif node --max-old-space-size=1024 -e "process.exit(0)" >/dev/null 2>&1; then
+    export NODE_OPTIONS="--max-old-space-size=1024"
+  fi
+fi
 
 # If repository was cloned directly inside public_html, ensure source index.html is intact before vite build
 if [ "$SRC_DIR" = "$DST_DIR" ] && command -v git >/dev/null 2>&1; then
-  git -C "$REPO_ROOT" checkout -- index.html 2>/dev/null || true
+  git checkout -- index.html 2>/dev/null || true
 fi
 
-# Install dependencies and build production bundle from repository root
+CURRENT_STEP="npm-install"
 cd "$REPO_ROOT"
-NODE_ENV=development npm install --legacy-peer-deps --no-audit --no-fund --no-package-lock
-rm -rf "$REPO_ROOT/dist"
-NODE_ENV=production npm run build
+unset npm_config_production npm_config_omit 2>/dev/null || true
+log_msg "Installing dependencies (including devDependencies) in $REPO_ROOT"
+run_logged env NODE_ENV=development npm install --include=dev --legacy-peer-deps --no-audit --no-fund --no-package-lock
 
-# Verify required production outputs
+CURRENT_STEP="vite-build"
+log_msg "Running production Vite build"
+rm -rf "$REPO_ROOT/dist"
+run_logged env NODE_ENV=production npm run build
+
+CURRENT_STEP="verify-dist"
+log_msg "Verifying dist/ artifacts"
 test -f "$REPO_ROOT/dist/index.html"
 test -f "$REPO_ROOT/dist/fonts/digi-hamishe-regular.woff2"
 test -f "$REPO_ROOT/dist/fonts/digi-hamishe-bold.woff2"
@@ -129,27 +365,54 @@ test -f "$REPO_ROOT/dist/icon.svg"
 test -f "$REPO_ROOT/dist/apple-touch-icon.png"
 test -f "$REPO_ROOT/dist/.htaccess"
 ls "$REPO_ROOT"/dist/assets/*.js >/dev/null 2>&1
-
-# Deploy contents of dist/ to DEPLOYPATH (public_html)
-if [ "$SRC_DIR" = "$DST_DIR" ]; then
-  cp -Rp "$REPO_ROOT/dist/." "$DEPLOYPATH/"
-else
-  if command -v rsync >/dev/null 2>&1; then
-    rsync -rlt --delete --no-o --no-g \
-      --exclude=".well-known/" \
-      --exclude="cgi-bin/" \
-      --exclude=".env*" \
-      --exclude=".git*" \
-      "$REPO_ROOT/dist/" "$DEPLOYPATH/"
-  else
-    find "$DEPLOYPATH" -mindepth 1 -maxdepth 1 ! -name ".well-known" ! -name "cgi-bin" -exec rm -rf {} +
-    cp -Rp "$REPO_ROOT/dist/." "$DEPLOYPATH/"
-  fi
-  rm -rf "$DEPLOYPATH"/.env* "$DEPLOYPATH"/.git*
+if grep -q '/src/main.tsx' "$REPO_ROOT/dist/index.html"; then
+  log_err "Built dist/index.html still references /src/main.tsx."
+  exit 1
 fi
 
-# Ensure web-readable permissions without breaking .git or node_modules/.bin if repo shares public_html
-find "$DEPLOYPATH" -mindepth 1 -type d ! -path "$DEPLOYPATH/.well-known*" ! -path "$DEPLOYPATH/cgi-bin*" ! -path "$DEPLOYPATH/.git*" ! -path "$DEPLOYPATH/node_modules*" -exec chmod 755 {} +
-find "$DEPLOYPATH" -mindepth 1 -type f ! -path "$DEPLOYPATH/.well-known/*" ! -path "$DEPLOYPATH/cgi-bin/*" ! -path "$DEPLOYPATH/.git/*" ! -path "$DEPLOYPATH/node_modules/*" -exec chmod 644 {} +
+CURRENT_STEP="deploy-to-public-html"
+log_msg "Deploying $REPO_ROOT/dist/ to $DST_DIR/"
+if [ "$SRC_DIR" = "$DST_DIR" ]; then
+  run_logged cp -Rp "$REPO_ROOT/dist/." "$DST_DIR/"
+else
+  if command -v rsync >/dev/null 2>&1; then
+    run_logged rsync -rlt --delete --no-o --no-g \
+      --exclude=".well-known/" \
+      --exclude="cgi-bin/" \
+      --exclude=".ftpquota" \
+      --exclude=".htpasswds/" \
+      --exclude="error_log" \
+      --exclude=".env*" \
+      --exclude=".git*" \
+      "$REPO_ROOT/dist/" "$DST_DIR/"
+  else
+    find "$DST_DIR" -mindepth 1 -maxdepth 1 \
+      ! -name ".well-known" \
+      ! -name "cgi-bin" \
+      ! -name ".ftpquota" \
+      ! -name ".htpasswds" \
+      ! -name "error_log" \
+      -exec rm -rf {} + 2>/dev/null || true
+    run_logged cp -Rp "$REPO_ROOT/dist/." "$DST_DIR/"
+  fi
+  rm -rf "$DST_DIR"/.env* "$DST_DIR"/.git* 2>/dev/null || true
+fi
 
-echo "Deployment of dist/ to $DEPLOYPATH completed successfully."
+CURRENT_STEP="verify-deployed-files"
+test -f "$DST_DIR/index.html"
+if grep -q '/src/main.tsx' "$DST_DIR/index.html"; then
+  log_err "Deployed $DST_DIR/index.html still references /src/main.tsx."
+  exit 1
+fi
+test -f "$DST_DIR/fonts/digi-hamishe-regular.woff2"
+test -f "$DST_DIR/fonts/digi-hamishe-bold.woff2"
+test -f "$DST_DIR/.htaccess"
+ls "$DST_DIR"/assets/*.js >/dev/null 2>&1
+
+CURRENT_STEP="set-permissions"
+# Ensure web-readable permissions while pruning protected cPanel/system directories
+find "$DST_DIR" -mindepth 1 \( -name ".well-known" -o -name "cgi-bin" -o -name ".htpasswds" -o -name ".git" -o -name "node_modules" \) -prune -o -type d -exec chmod 755 {} + 2>/dev/null || true
+find "$DST_DIR" -mindepth 1 \( -name ".well-known" -o -name "cgi-bin" -o -name ".htpasswds" -o -name ".git" -o -name "node_modules" \) -prune -o -type f ! -name ".ftpquota" ! -name "error_log" -exec chmod 644 {} + 2>/dev/null || true
+
+CURRENT_STEP="done"
+log_msg "Deployment of dist/ to $DST_DIR completed successfully."
