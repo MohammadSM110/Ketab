@@ -1,8 +1,22 @@
 #!/bin/sh
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+SCRIPT_PATH="$0"
+if command -v readlink >/dev/null 2>&1; then
+  RESOLVED_PATH="$(readlink -f "$SCRIPT_PATH" 2>/dev/null || true)"
+  if [ -n "$RESOLVED_PATH" ]; then
+    SCRIPT_PATH="$RESOLVED_PATH"
+  fi
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+if [ ! -f "$REPO_ROOT/package.json" ] && command -v git >/dev/null 2>&1; then
+  GIT_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$GIT_ROOT" ] && [ -f "$GIT_ROOT/package.json" ]; then
+    REPO_ROOT="$(cd "$GIT_ROOT" && pwd -P)"
+  fi
+fi
 cd "$REPO_ROOT"
 
 if [ -z "${HOME:-}" ]; then
@@ -22,6 +36,9 @@ if [ -n "${HOME:-}" ] && [ -f "$HOME/.bashrc" ]; then
   . "$HOME/.bashrc" >/dev/null 2>&1 || true
 fi
 set -e
+
+# Re-assert repository root in case .profile/.bashrc changed working directory
+cd "$REPO_ROOT"
 
 # Collect candidate Node.js / npm bin directories and pick the highest Node version
 BEST_BIN=""
@@ -90,31 +107,32 @@ if [ "$BEST_VER_NUM" -lt 20019000 ]; then
   exit 1
 fi
 
-SRC_DIR="$(pwd -P)"
+SRC_DIR="$REPO_ROOT"
 DST_DIR="$(cd "$DEPLOYPATH" && pwd -P)"
 
 # If repository was cloned directly inside public_html, ensure source index.html is intact before vite build
 if [ "$SRC_DIR" = "$DST_DIR" ] && command -v git >/dev/null 2>&1; then
-  git checkout -- index.html 2>/dev/null || true
+  git -C "$REPO_ROOT" checkout -- index.html 2>/dev/null || true
 fi
 
-# Install dependencies and build production bundle
+# Install dependencies and build production bundle from repository root
+cd "$REPO_ROOT"
 NODE_ENV=development npm install --legacy-peer-deps --no-audit --no-fund --no-package-lock
-rm -rf dist
+rm -rf "$REPO_ROOT/dist"
 NODE_ENV=production npm run build
 
 # Verify required production outputs
-test -f dist/index.html
-test -f dist/fonts/digi-hamishe-regular.woff2
-test -f dist/fonts/digi-hamishe-bold.woff2
-test -f dist/icon.svg
-test -f dist/apple-touch-icon.png
-test -f dist/.htaccess
-ls dist/assets/*.js >/dev/null 2>&1
+test -f "$REPO_ROOT/dist/index.html"
+test -f "$REPO_ROOT/dist/fonts/digi-hamishe-regular.woff2"
+test -f "$REPO_ROOT/dist/fonts/digi-hamishe-bold.woff2"
+test -f "$REPO_ROOT/dist/icon.svg"
+test -f "$REPO_ROOT/dist/apple-touch-icon.png"
+test -f "$REPO_ROOT/dist/.htaccess"
+ls "$REPO_ROOT"/dist/assets/*.js >/dev/null 2>&1
 
 # Deploy contents of dist/ to DEPLOYPATH (public_html)
 if [ "$SRC_DIR" = "$DST_DIR" ]; then
-  cp -Rp dist/. "$DEPLOYPATH/"
+  cp -Rp "$REPO_ROOT/dist/." "$DEPLOYPATH/"
 else
   if command -v rsync >/dev/null 2>&1; then
     rsync -rlt --delete --no-o --no-g \
@@ -122,10 +140,10 @@ else
       --exclude="cgi-bin/" \
       --exclude=".env*" \
       --exclude=".git*" \
-      dist/ "$DEPLOYPATH/"
+      "$REPO_ROOT/dist/" "$DEPLOYPATH/"
   else
     find "$DEPLOYPATH" -mindepth 1 -maxdepth 1 ! -name ".well-known" ! -name "cgi-bin" -exec rm -rf {} +
-    cp -Rp dist/. "$DEPLOYPATH/"
+    cp -Rp "$REPO_ROOT/dist/." "$DEPLOYPATH/"
   fi
   rm -rf "$DEPLOYPATH"/.env* "$DEPLOYPATH"/.git*
 fi
