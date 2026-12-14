@@ -1,6 +1,9 @@
 #!/bin/sh
 set -e
 
+# Never inherit an open stdin pipe from cPanel's task runner
+exec </dev/null
+
 CURRENT_STEP="init"
 CALLER_PWD="$(pwd -P 2>/dev/null || pwd)"
 CPANEL_CWD="${CPANEL_CWD:-$CALLER_PWD}"
@@ -69,28 +72,72 @@ if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && [ -w "$HOME" ]; then
   fi
 fi
 
-run_logged() {
-  if [ -n "$LOG_FILE" ]; then
-    if [ -n "$BUILD_TMP_DIR" ] && [ -d "$BUILD_TMP_DIR" ]; then
-      cmd_out="$BUILD_TMP_DIR/cmd.$$.log"
-    else
-      cmd_out="/tmp/ketabgap-cmd-$$.log"
-    fi
-    if "$@" > "$cmd_out" 2>&1; then
-      cat "$cmd_out"
-      cat "$cmd_out" >> "$LOG_FILE" 2>/dev/null || true
-      rm -f "$cmd_out"
-      return 0
-    else
+run_stream_with_timeout() {
+  step_timeout="$1"
+  shift
+
+  tmp_base="${BUILD_TMP_DIR:-/tmp}"
+  pipe_file="$tmp_base/ketabgap-pipe-$$"
+  rm -f "$pipe_file"
+
+  if [ -n "$LOG_FILE" ] && command -v tee >/dev/null 2>&1 && mkfifo "$pipe_file" 2>/dev/null; then
+    tee -a "$LOG_FILE" < "$pipe_file" &
+    tee_pid=$!
+    set +e
+    if command -v timeout >/dev/null 2>&1; then
+      timeout -k 10s "${step_timeout}s" "$@" > "$pipe_file" 2>&1 </dev/null
       rc=$?
-      cat "$cmd_out" >&2 || true
-      cat "$cmd_out" >> "$LOG_FILE" 2>/dev/null || true
-      rm -f "$cmd_out"
-      return "$rc"
+    else
+      "$@" > "$pipe_file" 2>&1 </dev/null &
+      cmd_pid=$!
+      (
+        exec </dev/null >/dev/null 2>&1
+        sleep "$step_timeout" 2>/dev/null || true
+        kill -TERM "$cmd_pid" 2>/dev/null || true
+        sleep 5 2>/dev/null || true
+        kill -KILL "$cmd_pid" 2>/dev/null || true
+      ) &
+      wd_pid=$!
+      wait "$cmd_pid"
+      rc=$?
+      kill "$wd_pid" 2>/dev/null || true
+      wait "$wd_pid" 2>/dev/null || true
     fi
-  else
-    "$@"
+    set -e
+    wait "$tee_pid" 2>/dev/null || true
+    rm -f "$pipe_file"
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+      log_err "Command timed out or was killed after ${step_timeout}s (exit $rc): $*"
+    fi
+    return "$rc"
   fi
+
+  # Fallback when mkfifo or tee is unavailable
+  cmd_out="$tmp_base/ketabgap-cmd-$$.log"
+  set +e
+  if command -v timeout >/dev/null 2>&1; then
+    timeout -k 10s "${step_timeout}s" "$@" > "$cmd_out" 2>&1 </dev/null
+    rc=$?
+  else
+    "$@" > "$cmd_out" 2>&1 </dev/null
+    rc=$?
+  fi
+  set -e
+  if [ -f "$cmd_out" ]; then
+    if [ "$rc" -eq 0 ]; then
+      cat "$cmd_out"
+    else
+      cat "$cmd_out" >&2
+    fi
+    if [ -n "$LOG_FILE" ]; then
+      cat "$cmd_out" >> "$LOG_FILE" 2>/dev/null || true
+    fi
+    rm -f "$cmd_out"
+  fi
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    log_err "Command timed out or was killed after ${step_timeout}s (exit $rc): $*"
+  fi
+  return "$rc"
 }
 
 cleanup_on_exit() {
@@ -104,6 +151,7 @@ cleanup_on_exit() {
 [cpanel-deploy] FAILED at step: $CURRENT_STEP (exit $exit_code)
 Timestamp: $(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date)
 User: $(id -un 2>/dev/null || echo unknown) (uid=$(id -u 2>/dev/null || echo unknown))
+PID=$$ PPID=${PPID:-unknown}
 HOME=${HOME:-<unset>}
 CPANEL_CWD=${CPANEL_CWD:-<unset>}
 CALLER_PWD=${CALLER_PWD:-<unset>}
@@ -112,8 +160,8 @@ REPO_ROOT=${REPO_ROOT:-<unset>}
 DEPLOYPATH=${DEPLOYPATH:-<unset>}
 LOG_FILE=${LOG_FILE:-<unset>}
 PATH=${PATH:-<unset>}
-Node: $(command -v node 2>/dev/null || echo '<not found>') ($(node -v 2>/dev/null || echo 'n/a'))
-npm: $(command -v npm 2>/dev/null || echo '<not found>') ($(npm -v 2>/dev/null || echo 'n/a'))
+Node: $(command -v node 2>/dev/null || echo '<not found>') ($(node -v </dev/null 2>/dev/null || echo 'n/a'))
+npm: $(command -v npm 2>/dev/null || echo '<not found>') ($(npm -v </dev/null 2>/dev/null || echo 'n/a'))
 ============================================================
 EOF
 )
@@ -127,7 +175,7 @@ EOF
 trap cleanup_on_exit EXIT
 
 if [ -n "$LOG_FILE" ]; then
-  log_msg "Log file active at $LOG_FILE"
+  log_msg "Log file active at $LOG_FILE (PID=$$)"
 fi
 
 CURRENT_STEP="resolve-script-and-repo"
@@ -147,7 +195,7 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" 2>/dev/null && pwd -P || pwd)"
 find_git_root() {
   dir="$1"
   if [ -d "$dir" ] && command -v git >/dev/null 2>&1; then
-    (cd "$dir" && git rev-parse --show-toplevel 2>/dev/null || true)
+    (cd "$dir" && git rev-parse --show-toplevel </dev/null 2>/dev/null || true)
   fi
 }
 
@@ -219,33 +267,26 @@ if [ ! -w "$DST_DIR" ]; then
 fi
 log_msg "SRC_DIR=$SRC_DIR -> DST_DIR=$DST_DIR"
 
-CURRENT_STEP="load-shell-profiles"
-# Load shell profiles safely (disable set -e during profile/bashrc sourcing; avoid set -u for /etc/bashrc PS1 checks)
-set +e
-if [ -n "${HOME:-}" ] && [ -f "$HOME/.profile" ]; then
-  . "$HOME/.profile" >/dev/null 2>&1 || true
-fi
-if [ -n "${HOME:-}" ] && [ -f "$HOME/.bashrc" ]; then
-  . "$HOME/.bashrc" >/dev/null 2>&1 || true
-fi
-if [ -n "${HOME:-}" ] && [ -s "$HOME/.nvm/nvm.sh" ]; then
-  export NVM_DIR="$HOME/.nvm"
-  . "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1 || true
-fi
-set -e
-
-# Re-assert repository root in case .profile/.bashrc changed working directory
-cd "$REPO_ROOT"
-
 CURRENT_STEP="discover-nodejs"
+# Skip sourcing interactive .bashrc/.profile scripts which commonly stall or leak open FDs in cPanel hooks;
+# scan known Node.js installation locations directly with bounded probe timeouts.
 BEST_BIN=""
 BEST_VER_NUM=0
 FOUND_CANDIDATES=""
 
+probe_node_version() {
+  node_bin="$1"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 10s "$node_bin" -p "process.versions.node" </dev/null 2>/dev/null || true
+  else
+    "$node_bin" -p "process.versions.node" </dev/null 2>/dev/null || true
+  fi
+}
+
 check_candidate_dir() {
   cand="$1"
   if [ -d "$cand" ] && [ -x "$cand/node" ] && [ -x "$cand/npm" ]; then
-    ver="$("$cand/node" -p "process.versions.node" 2>/dev/null || true)"
+    ver="$(probe_node_version "$cand/node")"
     case "$ver" in
       [0-9]*.[0-9]*.[0-9]*)
         FOUND_CANDIDATES="$FOUND_CANDIDATES $cand(v$ver)"
@@ -300,7 +341,7 @@ done
 if [ -n "$BEST_BIN" ]; then
   if [ -f "$BEST_BIN/activate" ]; then
     set +e
-    . "$BEST_BIN/activate" >/dev/null 2>&1 || true
+    . "$BEST_BIN/activate" </dev/null >/dev/null 2>&1 || true
     set -e
     cd "$REPO_ROOT"
   fi
@@ -312,49 +353,86 @@ if ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-log_msg "Using Node $(node -v) and npm $(npm -v) from $(command -v node)"
+NODE_VER_STR="$(node -v </dev/null 2>/dev/null || echo unknown)"
+NPM_VER_STR="$(npm -v </dev/null 2>/dev/null || echo unknown)"
+log_msg "Using Node $NODE_VER_STR and npm $NPM_VER_STR from $(command -v node)"
 if [ "$BEST_VER_NUM" -lt 20000000 ]; then
-  log_err "Vite 8 requires Node.js >= 20 (recommended 20.19+ or 22.12+), but found $(node -v). Discovered Node candidates:$FOUND_CANDIDATES"
+  log_err "Vite 8 requires Node.js >= 20 (recommended 20.19+ or 22.12+), but found $NODE_VER_STR. Discovered Node candidates:$FOUND_CANDIDATES"
   exit 1
 elif [ "$BEST_VER_NUM" -lt 20019000 ]; then
-  log_msg "Warning: Node $(node -v) is below Vite 8's recommended 20.19+; attempting build anyway."
+  log_msg "Warning: Node $NODE_VER_STR is below Vite 8's recommended 20.19+; attempting build anyway."
 fi
 
-# Configure CloudLinux / shared-hosting safe concurrency and npm cache paths
+# Configure CloudLinux / shared-hosting safe concurrency, IPv4-first DNS, and npm cache paths
 if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && [ -w "$HOME" ]; then
   mkdir -p "$HOME/.npm" 2>/dev/null || true
   export npm_config_cache="$HOME/.npm"
 fi
-export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-2}"
-export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-2}"
-export GOMAXPROCS="${GOMAXPROCS:-2}"
+export CI=true
+export npm_config_yes=true
+export npm_config_progress=false
+export npm_config_update_notifier=false
+export npm_config_audit=false
+export npm_config_fund=false
+export npm_config_maxsockets="${npm_config_maxsockets:-2}"
+export npm_config_jobs="${npm_config_jobs:-1}"
+export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"
+export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"
+export GOMAXPROCS="${GOMAXPROCS:-1}"
 export UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-2}"
-export npm_config_maxsockets="${npm_config_maxsockets:-4}"
 
-# Ensure NODE_OPTIONS memory ceiling works under host RLIMIT_AS / ulimit -v if set
+# Keep V8 heap conservative for CloudLinux LVE limits (512-768MB builds Vite cleanly) and prefer IPv4 DNS
 if [ -z "${NODE_OPTIONS:-}" ]; then
-  if node --max-old-space-size=1536 -e "process.exit(0)" >/dev/null 2>&1; then
-    export NODE_OPTIONS="--max-old-space-size=1536"
-  elif node --max-old-space-size=1024 -e "process.exit(0)" >/dev/null 2>&1; then
-    export NODE_OPTIONS="--max-old-space-size=1024"
+  if node --dns-result-order=ipv4first --max-old-space-size=768 -e "process.exit(0)" </dev/null >/dev/null 2>&1; then
+    export NODE_OPTIONS="--dns-result-order=ipv4first --max-old-space-size=768"
+  elif node --max-old-space-size=512 -e "process.exit(0)" </dev/null >/dev/null 2>&1; then
+    export NODE_OPTIONS="--max-old-space-size=512"
   fi
 fi
+log_msg "Runtime limits: NODE_OPTIONS='${NODE_OPTIONS:-}' RAYON_NUM_THREADS=$RAYON_NUM_THREADS GOMAXPROCS=$GOMAXPROCS"
 
 # If repository was cloned directly inside public_html, ensure source index.html is intact before vite build
 if [ "$SRC_DIR" = "$DST_DIR" ] && command -v git >/dev/null 2>&1; then
-  git checkout -- index.html 2>/dev/null || true
+  git checkout -- index.html </dev/null 2>/dev/null || true
 fi
 
 CURRENT_STEP="npm-install"
 cd "$REPO_ROOT"
 unset npm_config_production npm_config_omit 2>/dev/null || true
-log_msg "Installing dependencies (including devDependencies) in $REPO_ROOT"
-run_logged env NODE_ENV=development npm install --include=dev --legacy-peer-deps --no-audit --no-fund --no-package-lock
+
+# Compute dependency fingerprint so unchanged deploys reuse node_modules immediately
+PKG_HASH="$(cat "$REPO_ROOT/package.json" "$REPO_ROOT/.npmrc" 2>/dev/null | cksum 2>/dev/null | tr -s ' ' '_' || true)"
+PKG_STAMP_VAL="${PKG_HASH}_${NODE_VER_STR}"
+PKG_STAMP_FILE="$REPO_ROOT/node_modules/.ketabgap-install.stamp"
+
+if [ -n "$PKG_HASH" ] && [ -x "$REPO_ROOT/node_modules/.bin/vite" ] && [ -f "$PKG_STAMP_FILE" ] && [ "$(cat "$PKG_STAMP_FILE" 2>/dev/null || true)" = "$PKG_STAMP_VAL" ]; then
+  log_msg "Dependencies unchanged ($PKG_STAMP_VAL); skipping npm install."
+else
+  log_msg "Installing dependencies (timeout 420s) in $REPO_ROOT"
+  run_stream_with_timeout 420 env NODE_ENV=development npm install \
+    --include=dev \
+    --legacy-peer-deps \
+    --no-audit \
+    --no-fund \
+    --no-progress \
+    --no-package-lock \
+    --prefer-offline \
+    --fetch-timeout=20000 \
+    --fetch-retries=2 \
+    --fetch-retry-mintimeout=2000 \
+    --fetch-retry-maxtimeout=8000 \
+    --loglevel=info
+  printf '%s\n' "$PKG_STAMP_VAL" > "$PKG_STAMP_FILE" 2>/dev/null || true
+fi
 
 CURRENT_STEP="vite-build"
-log_msg "Running production Vite build"
+log_msg "Running production Vite build (timeout 180s)"
 rm -rf "$REPO_ROOT/dist"
-run_logged env NODE_ENV=production npm run build
+if [ -x "$REPO_ROOT/node_modules/.bin/vite" ]; then
+  run_stream_with_timeout 180 env NODE_ENV=production "$REPO_ROOT/node_modules/.bin/vite" build
+else
+  run_stream_with_timeout 180 env NODE_ENV=production npm run build
+fi
 
 CURRENT_STEP="verify-dist"
 log_msg "Verifying dist/ artifacts"
@@ -373,10 +451,10 @@ fi
 CURRENT_STEP="deploy-to-public-html"
 log_msg "Deploying $REPO_ROOT/dist/ to $DST_DIR/"
 if [ "$SRC_DIR" = "$DST_DIR" ]; then
-  run_logged cp -Rp "$REPO_ROOT/dist/." "$DST_DIR/"
+  run_stream_with_timeout 120 cp -Rp "$REPO_ROOT/dist/." "$DST_DIR/"
 else
   if command -v rsync >/dev/null 2>&1; then
-    run_logged rsync -rlt --delete --no-o --no-g \
+    run_stream_with_timeout 120 rsync -rlt --delete --no-o --no-g \
       --exclude=".well-known/" \
       --exclude="cgi-bin/" \
       --exclude=".ftpquota" \
@@ -392,8 +470,8 @@ else
       ! -name ".ftpquota" \
       ! -name ".htpasswds" \
       ! -name "error_log" \
-      -exec rm -rf {} + 2>/dev/null || true
-    run_logged cp -Rp "$REPO_ROOT/dist/." "$DST_DIR/"
+      -exec rm -rf {} + </dev/null 2>/dev/null || true
+    run_stream_with_timeout 120 cp -Rp "$REPO_ROOT/dist/." "$DST_DIR/"
   fi
   rm -rf "$DST_DIR"/.env* "$DST_DIR"/.git* 2>/dev/null || true
 fi
@@ -411,8 +489,8 @@ ls "$DST_DIR"/assets/*.js >/dev/null 2>&1
 
 CURRENT_STEP="set-permissions"
 # Ensure web-readable permissions while pruning protected cPanel/system directories
-find "$DST_DIR" -mindepth 1 \( -name ".well-known" -o -name "cgi-bin" -o -name ".htpasswds" -o -name ".git" -o -name "node_modules" \) -prune -o -type d -exec chmod 755 {} + 2>/dev/null || true
-find "$DST_DIR" -mindepth 1 \( -name ".well-known" -o -name "cgi-bin" -o -name ".htpasswds" -o -name ".git" -o -name "node_modules" \) -prune -o -type f ! -name ".ftpquota" ! -name "error_log" -exec chmod 644 {} + 2>/dev/null || true
+find "$DST_DIR" -mindepth 1 \( -name ".well-known" -o -name "cgi-bin" -o -name ".htpasswds" -o -name ".git" -o -name "node_modules" \) -prune -o -type d -exec chmod 755 {} + </dev/null 2>/dev/null || true
+find "$DST_DIR" -mindepth 1 \( -name ".well-known" -o -name "cgi-bin" -o -name ".htpasswds" -o -name ".git" -o -name "node_modules" \) -prune -o -type f ! -name ".ftpquota" ! -name "error_log" -exec chmod 644 {} + </dev/null 2>/dev/null || true
 
 CURRENT_STEP="done"
 log_msg "Deployment of dist/ to $DST_DIR completed successfully."
